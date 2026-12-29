@@ -205,6 +205,14 @@ class PlatformClient:
 
     # -- speech ------------------------------------------------------------
 
+    def audio_output(self) -> dict[str, Any]:
+        """Which output the platform plays audio on (GET /rnk/audio/output).
+
+        ``bluetooth`` is true when speech goes to the Bluetooth speaker; false
+        means it fell back to the Pi's built-in output.
+        """
+        return self._request("GET", "/rnk/audio/output")
+
     def say(self, text: str, volume: float) -> dict[str, Any]:
         """Speak through the platform's speaker.
 

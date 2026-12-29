@@ -32,6 +32,9 @@ class TTSConfig:
 
     # empty = macOS's default system voice
     voice: str = ""
+    # voice used instead when the text is mostly Cyrillic (the default
+    # English voices can't read Russian); empty = always use `voice`
+    cyrillic_voice: str = "Milena"
     # words per minute; None = macOS's default rate
     rate: int | None = None
     timeout_s: float = 30.0

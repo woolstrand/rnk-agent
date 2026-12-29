@@ -19,6 +19,22 @@ class TTSError(RuntimeError):
     """Raised when speech synthesis fails or isn't available."""
 
 
+def is_mostly_cyrillic(text: str) -> bool:
+    """True when most letters in `text` are Cyrillic."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    cyrillic = sum(1 for c in letters if "\u0400" <= c <= "\u04ff")
+    return cyrillic * 2 > len(letters)
+
+
+def pick_voice(text: str, config: TTSConfig) -> str:
+    """The voice for `text`: `cyrillic_voice` for Russian text, else `voice`."""
+    if config.cyrillic_voice and is_mostly_cyrillic(text):
+        return config.cyrillic_voice
+    return config.voice
+
+
 def synthesize(text: str, config: TTSConfig) -> bytes:
     """Render `text` to AIFF audio bytes using the macOS `say` command."""
     if not text.strip():
@@ -27,8 +43,9 @@ def synthesize(text: str, config: TTSConfig) -> bytes:
     with tempfile.TemporaryDirectory() as tmp_dir:
         out_path = Path(tmp_dir) / "speech.aiff"
         command = ["say", "-o", str(out_path)]
-        if config.voice:
-            command += ["-v", config.voice]
+        voice = pick_voice(text, config)
+        if voice:
+            command += ["-v", voice]
         if config.rate:
             command += ["-r", str(config.rate)]
         command.append(text)

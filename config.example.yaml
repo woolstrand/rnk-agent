@@ -10,6 +10,14 @@ platform:
   poll_interval_s: 0.5
   poll_timeout_s: 60
 
+# Speech output (the "say" action and tools/say.py): synthesized on this Mac
+# with macOS `say`, played by the rnk-rpi on its default output - the
+# Bluetooth speaker when one is connected (rnk-rpi README, "Bluetooth speaker").
+tts:
+  voice: ""                 # empty = macOS system voice
+  cyrillic_voice: Milena    # used for mostly-Cyrillic text
+  # rate: 180               # words per minute
+
 llm:
   # LM Studio's OpenAI-compatible server (Developer tab -> "Start Server")
   base_url: "http://localhost:1234/v1"

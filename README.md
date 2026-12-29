@@ -46,6 +46,22 @@ Status sample response:
 
 Server IP for now is 192.168.1.20. It should be stored in config.
 
+## Voice output (text -> speech -> robot speaker)
+
+The `say` action synthesizes speech on the Mac (`rnk_agent.tts`, macOS
+`say`; mostly-Cyrillic text uses `tts.cyrillic_voice`, Milena by default)
+and uploads the audio to the rnk-rpi (`POST /rnk/audio/play`). The Pi plays
+it on PipeWire's default sink: the paired Bluetooth speaker when it is
+connected, otherwise its built-in output. `GET /rnk/audio/output` (and
+`PlatformClient.audio_output()`) tells which one.
+
+To speak from the command line, e.g. during test runs:
+
+```bash
+.venv/bin/python tools/say.py "Hello, I am RNK"
+.venv/bin/python tools/say.py --check      # just show the output device
+```
+
 ## Voice input (speech -> text -> agent)
 
 The agent continuously receives raw microphone audio streamed by rnk-rpi
