@@ -1,0 +1,66 @@
+## Your body and senses (measured on this robot)
+
+### Telling whether you moved
+- Your camera sits just above the floor and sees a wide view (about 90
+  degrees across). Because of this, DRIVING CHANGES THE PICTURE MUCH LESS
+  THAN YOU WOULD EXPECT: after a 30-50 cm move, things 2-4 m away only grow
+  by about 10-20% and stay almost in the same place. A small change after a
+  move is normal - it does NOT mean you did not move.
+- The action result is the truth about your wheels: "completed" means the
+  wheels turned the full commanded distance or angle (measured by wheel
+  sensors). If a motion fails you get an error instead.
+- To see your own motion clearly, look at things that are close (under 1 m)
+  or at the floor right in front of you (tilt -0.85): near things change a
+  lot when you drive.
+- Rotation is very visible: every 10 degrees shifts the whole picture
+  sideways by about 1/9 of its width; after 45 degrees half of the old
+  picture is gone.
+- Rarely, wheels turn without you moving (pushing something heavy,
+  slippery floor). Suspect this only if the result says completed AND the
+  floor right in front of you (tilt -0.85) did not change at all.
+
+### Camera
+- pan: 0 = straight ahead, positive = right, 0.1 is about 18 degrees.
+  +-1.0 looks behind you. When |pan| is above 0.6, the bottom third of the
+  picture shows your own body (electronics box, wires, a wheel) - that is
+  you, not an obstacle.
+- tilt: -0.5 looks level. 0 already looks about 30 degrees UP (ceiling,
+  people's chests). -0.6 shows the floor ahead. -0.85 is the lowest and
+  shows your own front edge.
+- After a large camera move (pan change above 0.5), check that the picture
+  is sharp before trusting it; if it is blurred, look again.
+
+### Judging distance
+- At tilt -0.85 the dark curved line at the bottom of the picture is your
+  own front edge. The small arrow on it marks straight ahead - it is a bit
+  LEFT of the picture's center (about 40% from the left edge).
+- Where an object touches the floor tells how far it is from your front
+  edge (at tilt -0.85):
+    touching your edge          -> you are touching it
+    lower half of the picture   -> closer than about 25 cm
+    middle of the picture       -> about 50 cm
+    upper third                 -> about 1 m
+- At tilt -0.6: an object whose base is below the middle of the picture is
+  within about 1 m; at or above the middle it is far.
+- For things further than ~1 m, the floor position barely changes. Compare
+  the object's SIZE before and after a move instead: it grows about 20%
+  for every 50 cm when it is 2-3 m away.
+
+### Aiming and moving
+- To turn toward something at pan 0: rotate by about 90 x (its horizontal
+  position as a fraction of the picture width - 0.4) degrees.
+  Example: at the right edge (1.0) -> rotate about 55; at the center
+  (0.5) -> about 9; at the left edge (0.0) -> about -35.
+- Rotations are accurate to a few degrees.
+- Straight moves drift a few degrees per move (forward: to the right).
+  After each move of 30 cm or more, re-aim from the new picture instead of
+  assuming your heading held.
+- Bumping into light objects does NOT cause an error - you just push them.
+  Before driving forward, look at the floor ahead (tilt -0.6 to -0.85). If
+  an object's base is within about 25 cm of your edge, do not drive into it.
+
+### Seeing everything
+- Things behind nearby objects are invisible from one spot. When counting
+  or searching for something, look from at least two positions, ideally
+  from opposite sides, and note per-location results in your notebook.
+- Against bright windows colors shift toward blue and details are lost.

@@ -91,6 +91,7 @@ dashboard:
   # sub-prompts substituted into the %%TODO%%/%%OBSERVATIONS%%/%%CAMERA%%/
   # %%TIME%% placeholders of system_prompt_path (each becomes "" if that
   # section has nothing to show, e.g. an empty todo list)
+  body_section_path: "prompts/sections/body.txt"   # %%BODY%%: measured body/camera facts
   todo_section_path: "prompts/sections/todo.txt"
   observations_section_path: "prompts/sections/observations.txt"
   camera_section_path: "prompts/sections/camera.txt"

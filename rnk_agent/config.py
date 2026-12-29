@@ -119,6 +119,9 @@ class LoopConfig:
     # sub-prompts for the %%TODO%%/%%OBSERVATIONS%%/%%CAMERA%%/%%TIME%%
     # placeholders in system_prompt_path - each is substituted with its
     # rendered section, or "" if that section has nothing to show
+    # %%BODY%%: static facts about the robot's body/camera (measured, see
+    # field_notes/), shared by all system prompt variants
+    body_section_path: str = "prompts/sections/body.txt"
     todo_section_path: str = "prompts/sections/todo.txt"
     observations_section_path: str = "prompts/sections/observations.txt"
     camera_section_path: str = "prompts/sections/camera.txt"

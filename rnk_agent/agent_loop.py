@@ -106,30 +106,37 @@ def execute_action(
     action: str,
     params: dict[str, Any],
 ) -> dict[str, Any]:
+    # move/rotate: the platform only acknowledges a command as "queued";
+    # wait_until_idle() raises on a motion error or timeout, so getting past
+    # it means the wheels turned the full amount. Report that explicitly -
+    # a bare "queued" made the model believe the robot had not moved.
     if action == "move":
-        result = platform.move(float(params["cm"]))
+        cm = float(params["cm"])
+        platform.move(cm)
         platform.wait_until_idle()
-        return result
+        return {"status": "completed", "moved_cm": cm,
+                "note": "wheels turned the full distance"}
     if action == "rotate":
-        result = platform.rotate(float(params["deg"]))
+        deg = float(params["deg"])
+        platform.rotate(deg)
         platform.wait_until_idle()
-        return result
+        return {"status": "completed", "rotated_deg": deg,
+                "note": "wheels turned the full angle"}
     if action == "ptz_absolute":
-        result = platform.camera_ptz_absolute(
-            pan=float(params["pan"]), tilt=float(params["tilt"]), zoom=params.get("zoom")
-        )
-        platform.wait_until_camera_idle()
-        return result
+        pan, tilt = float(params["pan"]), float(params["tilt"])
+        result = platform.camera_ptz_absolute(pan=pan, tilt=tilt, zoom=params.get("zoom"))
+        return {**result, "settled_at": platform.wait_until_camera_idle(target=(pan, tilt))}
     if action == "ptz_relative":
-        result = platform.camera_ptz_relative(
-            pan=float(params["pan"]), tilt=float(params["tilt"]), zoom=params.get("zoom")
-        )
-        platform.wait_until_camera_idle()
-        return result
+        before = platform.camera_status()
+        pan, tilt = float(params["pan"]), float(params["tilt"])
+        result = platform.camera_ptz_relative(pan=pan, tilt=tilt, zoom=params.get("zoom"))
+        target = None
+        if isinstance(before.get("pan"), (int, float)) and isinstance(before.get("tilt"), (int, float)):
+            target = (before["pan"] + pan, before["tilt"] + tilt)
+        return {**result, "settled_at": platform.wait_until_camera_idle(target=target)}
     if action == "ptz_home":
         result = platform.camera_home()
-        platform.wait_until_camera_idle()
-        return result
+        return {**result, "settled_at": platform.wait_until_camera_idle(target=(0.0, 0.0))}
     if action == "say":
         return platform.say(str(params["text"]), float(params.get("volume", 1.0)))
     if action == "reset_errors":
@@ -207,9 +214,10 @@ def _build_user_text(
 
 @dataclass
 class SectionTemplates:
-    """Raw text of the %%TODO%%/%%OBSERVATIONS%%/%%CAMERA%%/%%TIME%% sub-prompts
-    substituted into the main system prompt template."""
+    """Raw text of the %%BODY%%/%%TODO%%/%%OBSERVATIONS%%/%%CAMERA%%/%%TIME%%
+    sub-prompts substituted into the main system prompt template."""
 
+    body: str
     todo: str
     observations: str
     camera: str
@@ -225,6 +233,7 @@ def _resolve_prompt_path(raw_path: str) -> Path:
 
 def load_section_templates(loop_config: LoopConfig) -> SectionTemplates:
     return SectionTemplates(
+        body=_resolve_prompt_path(loop_config.body_section_path).read_text(),
         todo=_resolve_prompt_path(loop_config.todo_section_path).read_text(),
         observations=_resolve_prompt_path(loop_config.observations_section_path).read_text(),
         camera=_resolve_prompt_path(loop_config.camera_section_path).read_text(),
@@ -262,6 +271,7 @@ def _build_system_prompt(
     )
 
     prompt = base_prompt
+    prompt = prompt.replace("%%BODY%%", sections.body.strip())
     prompt = prompt.replace("%%CAMERA%%", camera_section.strip())
     prompt = prompt.replace("%%TIME%%", time_section.strip())
     prompt = prompt.replace("%%TODO%%", todo_section.strip())

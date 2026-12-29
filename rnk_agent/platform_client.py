@@ -121,10 +121,48 @@ class PlatformClient:
     def camera_status(self) -> dict[str, Any]:
         return self._to_agent_pan(self._request("GET", "/rnk/camera/status"))
 
-    def wait_until_camera_idle(self) -> dict[str, Any]:
-        deadline = time.monotonic() + self._config.poll_timeout_s
+    # Camera status pan/tilt within this of the commanded target = arrived.
+    _PTZ_ARRIVE_TOL = 0.03
+    # Position change below this between polls = not moving.
+    _PTZ_STILL_TOL = 0.005
+    _PTZ_MAX_WAIT_S = 20.0
+
+    def wait_until_camera_idle(self, target: tuple[float, float] | None = None) -> dict[str, Any]:
+        """Wait for a PTZ move to really finish.
+
+        The camera's own "moving" flag is unreliable: it often reads false
+        while a large pan is still in progress (field_notes/2026-12-29,
+        section 5), so snapshots came out mid-pan or blurred. Wait until
+        the reported pan/tilt reach ``target`` (agent pan convention), or,
+        when there is no target or it can't be reached (mechanical limit),
+        until the position stops changing for two consecutive polls.
+        """
+        if target is not None:
+            target = (max(-1.0, min(1.0, target[0])), max(-1.0, min(1.0, target[1])))
+        deadline = time.monotonic() + min(self._config.poll_timeout_s, self._PTZ_MAX_WAIT_S)
+        prev: tuple[float, float] | None = None
+        still_polls = 0
         status = self.camera_status()
-        while status.get("moving") and time.monotonic() < deadline:
+        while time.monotonic() < deadline:
+            pan, tilt = status.get("pan"), status.get("tilt")
+            numeric = isinstance(pan, (int, float)) and isinstance(tilt, (int, float))
+            if not numeric:
+                if not status.get("moving"):
+                    break  # nothing better to go on
+            else:
+                pos = (float(pan), float(tilt))
+                arrived = target is not None and all(
+                    abs(p - t) <= self._PTZ_ARRIVE_TOL for p, t in zip(pos, target)
+                )
+                if arrived and not status.get("moving"):
+                    break
+                if prev is not None and all(abs(p - q) <= self._PTZ_STILL_TOL for p, q in zip(pos, prev)):
+                    still_polls += 1
+                    if still_polls >= 2 and not status.get("moving"):
+                        break
+                else:
+                    still_polls = 0
+                prev = pos
             time.sleep(self._config.poll_interval_s)
             status = self.camera_status()
         return status

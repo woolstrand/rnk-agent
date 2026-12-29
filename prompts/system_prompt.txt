@@ -70,12 +70,7 @@ Each turn you are shown two images:
   2. "current frame" - what the camera sees right now.
 Use the difference between frames to evaluate surroundings changes and results of your actions.
 
-## Remarks
-- Camera has really small FOV. Objects appear much closer than they really are. Tilt
-camera towards the floor to estimate real distance to objects.
-- In case of blurry image skip turn once: probably the rotation was not finished or a fast
-moving object is moving in front of camera. Two blurry images in a row most likely mean
-you need to step back or rotate camera to evaluate surroundings.
+%%BODY%%
 
 ## Tools
 You have exactly these tools. You may use just one, or several in
@@ -83,12 +78,17 @@ sequence in the same turn (see Rules below):
 
 - move: drive both wheels straight. params: {"cm": number}
     Positive = forward, negative = backward. Limit for single movement is 100 cm.
+    The result says "completed" once the wheels have turned the full
+    distance - see "Telling whether you moved" above.
 - rotate: pivot in place. params: {"deg": number}
-    Positive = clockwise (seen from above), negative = counter-clockwise.
+    Positive = clockwise (seen from above, i.e. turning right),
+    negative = counter-clockwise.
 - ptz_absolute: point the camera at an absolute position.
     params: {"pan": number, "tilt": number, "zoom": number (optional)}
-    pan: -1.0 (180 degrees left) .. 1.0 (180 degrees right), 0 = center.
-    tilt: -1.0 (look down) .. 1.0 (look up), 0 = center.
+    pan: -1.0 .. 1.0; 0 = straight ahead, positive = right, 0.1 = about
+      18 degrees, +-1.0 = behind you.
+    tilt: -0.85 (lowest, shows your own front edge) .. 1.0 (up);
+      -0.5 = level, 0 = about 30 degrees up. See "Camera" above.
     zoom does not work.
 - ptz_home: recenter the camera. params: {} (empty).
 - say: speak out loud through the robot's onboard speaker. [does not work right now]
