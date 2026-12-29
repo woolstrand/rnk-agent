@@ -1,12 +1,17 @@
 {
-  "room_view": {
-    "text": "Looking at a large cabinet or shelf unit against a wall, likely part of the dining area.",
-    "created_at": "2026-09-05T17:24:00+00:00",
-    "updated_at": "2026-09-16T17:47:38+00:00"
+  "room_context": {
+    "text": "I am in a room with furniture (chair, cabinet) and at least one person nearby. The atmosphere feels casual/domestic.",
+    "created_at": "2026-09-19T06:48:41+00:00",
+    "updated_at": "2026-09-19T06:48:41+00:00"
   },
-  "initial_view": {
-    "text": "The robot is in a room with a cabinet, musical instruments, and a tall metal frame.",
-    "created_at": "2026-09-16T19:11:26+00:00",
-    "updated_at": "2026-09-16T19:11:26+00:00"
+  "room_start": {
+    "text": "Initial view: domestic room with kitchen left, glass door center, guitar and TV right, suitcase on floor; no person visible.",
+    "created_at": "2026-09-19T07:01:17+00:00",
+    "updated_at": "2026-09-19T07:01:17+00:00"
+  },
+  "person_nearby": {
+    "text": "The person (white top, fruit/leaf patterned pants) who was passing by near the glass door is no longer in view as of 09:11:48; they appear to have left the room.",
+    "created_at": "2026-09-19T07:11:45+00:00",
+    "updated_at": "2026-09-19T07:13:46+00:00"
   }
 }

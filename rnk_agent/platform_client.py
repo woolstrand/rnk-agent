@@ -67,38 +67,59 @@ class PlatformClient:
         return self._request("POST", "/rnk/errors/reset")
 
     def wait_until_idle(self) -> dict[str, Any]:
-        """Poll GET /rnk/schedule until the queue is empty and nothing is running."""
+        """Poll GET /rnk/schedule until the queue is empty and nothing is running.
+
+        Raises PlatformError if the platform recorded a motion error (stall,
+        obstacle) - so the move/rotate that caused it is reported as failed
+        right away instead of "ok" - or if it's still moving at the timeout.
+        """
         deadline = time.monotonic() + self._config.poll_timeout_s
         status = self.schedule_status()
         while status.get("busy") and time.monotonic() < deadline:
             time.sleep(self._config.poll_interval_s)
             status = self.schedule_status()
+        error = status.get("error")
+        if error:
+            raise PlatformError(f"motion failed: {error.get('message', error)}")
+        if status.get("busy"):
+            raise PlatformError(
+                f"platform still moving after {self._config.poll_timeout_s}s; "
+                "the motion may not have finished"
+            )
         return status
 
     # -- camera ------------------------------------------------------------
 
+    @staticmethod
+    def _to_agent_pan(response: dict[str, Any]) -> dict[str, Any]:
+        """rnk-rpi's ONVIF camera pans opposite to our pan convention (positive
+        = look right) - this is the one place both directions of that flip
+        happen, so every pan value crossing the boundary (sent or echoed back
+        in a command result/status) stays in our convention."""
+        if isinstance(response.get("pan"), (int, float)):
+            return {**response, "pan": -response["pan"]}
+        return response
+
     def camera_ptz_absolute(self, pan: float, tilt: float, zoom: float | None = None) -> dict[str, Any]:
-        # this camera's hardware pans opposite to the documented convention
-        # (positive pan = look right) - negate here so callers/prompt stay correct
         payload: dict[str, Any] = {"pan": -pan, "tilt": tilt}
         if zoom is not None:
             payload["zoom"] = zoom
-        return self._request("POST", "/rnk/camera/ptz/absolute", json=payload)
+        return self._to_agent_pan(self._request("POST", "/rnk/camera/ptz/absolute", json=payload))
 
     def camera_ptz_relative(self, pan: float, tilt: float, zoom: float | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {"pan": -pan, "tilt": tilt}
         if zoom is not None:
             payload["zoom"] = zoom
-        return self._request("POST", "/rnk/camera/ptz/relative", json=payload)
+        return self._to_agent_pan(self._request("POST", "/rnk/camera/ptz/relative", json=payload))
 
     def camera_ptz_stop(self) -> dict[str, Any]:
-        return self._request("POST", "/rnk/camera/ptz/stop")
+        return self._to_agent_pan(self._request("POST", "/rnk/camera/ptz/stop"))
 
     def camera_home(self) -> dict[str, Any]:
-        return self._request("POST", "/rnk/camera/home", json={})
+        return self._to_agent_pan(self._request("POST", "/rnk/camera/home", json={}))
 
     def camera_status(self) -> dict[str, Any]:
-        return self._request("GET", "/rnk/camera/status")
+        return self._to_agent_pan(self._request("GET", "/rnk/camera/status"))
 
     def wait_until_camera_idle(self) -> dict[str, Any]:
         deadline = time.monotonic() + self._config.poll_timeout_s

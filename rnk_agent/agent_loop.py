@@ -13,6 +13,7 @@ from typing import Any
 
 from rnk_agent.config import AppConfig, LoopConfig
 from rnk_agent.llm_client import LLMClient, LLMError
+from rnk_agent.loop_control import LoopControl
 from rnk_agent.mic_input import MicrophoneInputChannel
 from rnk_agent.notes import NoteError, ObservationsNotebook, TodoList
 from rnk_agent.platform_client import PlatformClient, PlatformError
@@ -302,6 +303,7 @@ def _step_record(
     llm_error: str | None = None,
     raw_reply: str | None = None,
     llm_reasoning: str = "",
+    llm_raw_response: dict[str, Any] | None = None,
     parse_error: str | None = None,
     thoughts: str = "",
     reasoning: str = "",
@@ -320,6 +322,7 @@ def _step_record(
         "llm_error": llm_error,
         "raw_reply": raw_reply,
         "llm_reasoning": llm_reasoning,
+        "llm_raw_response": llm_raw_response,
         "parse_error": parse_error,
         "thoughts": thoughts,
         "reasoning": reasoning,
@@ -357,18 +360,27 @@ def run_loop(config: AppConfig) -> None:
     )
     speech_pipeline.start()
 
-    model = llm.resolve_model()
-    print(f"Using LLM model: {model}")
-    print(f"Platform: {config.platform.base_url}")
-    print("Type a line + Enter at any time to have the robot 'hear' it on its next step.")
-
+    control = LoopControl()
     if config.dashboard.enabled:
         threading.Thread(
             target=run_dashboard,
-            args=(log_dir, config.dashboard.host, config.dashboard.port),
+            args=(log_dir, config.dashboard.host, config.dashboard.port, control),
             daemon=True,
         ).start()
         print(f"Dashboard: http://{config.dashboard.host}:{config.dashboard.port}")
+
+    print(f"Platform: {config.platform.base_url}")
+    print("Type a line + Enter at any time to have the robot 'hear' it on its next step.")
+    try:
+        model = llm.resolve_model()
+        print(f"Using LLM model: {model}")
+    except LLMError as exc:
+        print(f"[llm] {exc}")
+        print(
+            "[llm] LM Studio is not reachable - starting paused. The dashboard still works for "
+            "browsing existing history; press Resume once LM Studio is running."
+        )
+        control.pause()
 
     previous_frame = _safe_snapshot(platform)
     initial_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -381,7 +393,26 @@ def run_loop(config: AppConfig) -> None:
     previous_step_time: str | None = None
 
     iteration = 0
+    was_paused = False
     while True:
+        if control.paused:
+            if not was_paused:
+                print("[loop] paused via dashboard")
+                was_paused = True
+            time.sleep(0.5)
+            continue
+        if was_paused:
+            print("[loop] resumed via dashboard - reconnecting to the LLM...")
+            was_paused = False
+            try:
+                model = llm.resolve_model()
+                print(f"[llm] connected, using model: {model}")
+            except LLMError as exc:
+                print(f"[llm] still unreachable ({exc}) - pausing again")
+                control.pause()
+                time.sleep(0.5)
+                continue
+
         iteration += 1
         if config.loop.max_iterations and iteration > config.loop.max_iterations:
             print("Reached max_iterations, stopping.")
@@ -476,6 +507,7 @@ def run_loop(config: AppConfig) -> None:
                     audio_connected,
                     raw_reply=raw_reply,
                     llm_reasoning=llm_reasoning,
+                    llm_raw_response=chat_result.raw_body,
                     parse_error=str(exc),
                 ),
             )
@@ -542,6 +574,7 @@ def run_loop(config: AppConfig) -> None:
                 audio_connected,
                 raw_reply=raw_reply,
                 llm_reasoning=llm_reasoning,
+                llm_raw_response=chat_result.raw_body,
                 thoughts=thoughts,
                 reasoning=action_obj["reasoning"],
                 commands=commands,

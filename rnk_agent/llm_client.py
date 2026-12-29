@@ -31,6 +31,8 @@ class ChatResponse:
     # parsed action JSON or next step's "previous actions" context, but is
     # still available to log for debugging
     reasoning: str
+    # the full parsed JSON body LM Studio returned, for the dashboard's debug dump
+    raw_body: dict[str, Any]
 
 
 def _frame_input_items(jpeg_bytes: bytes | None, label: str) -> list[dict[str, Any]]:
@@ -131,4 +133,4 @@ class LLMClient:
         reasoning = "\n".join(item.get("content", "") for item in output if item.get("type") == "reasoning").strip()
         if not text:
             raise LLMError(f"LM Studio response had no message output: {body}")
-        return ChatResponse(text=text, reasoning=reasoning)
+        return ChatResponse(text=text, reasoning=reasoning, raw_body=body)

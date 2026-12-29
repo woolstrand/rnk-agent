@@ -43,6 +43,7 @@ body {
 
 .badge-ok { background: rgba(61, 214, 140, 0.15); color: var(--ok); }
 .badge-unknown { background: #2a2e36; color: var(--muted); }
+.badge-error { background: rgba(229, 72, 77, 0.15); color: var(--danger); }
 
 button {
   background: #2a2e36;
@@ -55,6 +56,13 @@ button {
 }
 button:hover:not(:disabled) { background: #343a45; }
 button:disabled { opacity: 0.5; cursor: default; }
+
+button.danger {
+  background: rgba(229, 72, 77, 0.15);
+  color: var(--danger);
+  border-color: rgba(229, 72, 77, 0.4);
+}
+button.danger:hover:not(:disabled) { background: rgba(229, 72, 77, 0.3); }
 
 .layout {
   display: flex;
