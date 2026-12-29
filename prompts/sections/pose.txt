@@ -1,0 +1,7 @@
+### Your position (wheel odometry)
+%%POSE%%
+This is computed from how far your wheels turned since you started. It is
+good for a few meters and a few turns, then drifts (a few cm and degrees
+per move); it does not notice being carried, pushed or wheels slipping.
+Use it to remember where things are relative to your start ("the bin is at
+about 150 cm ahead, 40 cm right, heading +20").

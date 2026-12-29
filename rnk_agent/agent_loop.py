@@ -6,18 +6,19 @@ import json
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rnk_agent.config import AppConfig, LoopConfig
+from rnk_agent.config import AppConfig, LoopConfig, VisionConfig
 from rnk_agent.llm_client import LLMClient, LLMError
 from rnk_agent.loop_control import LoopControl
 from rnk_agent.mic_input import MicrophoneInputChannel
 from rnk_agent.notes import NoteError, ObservationsNotebook, TodoList
 from rnk_agent.platform_client import PlatformClient, PlatformError
 from rnk_agent.speech_pipeline import SpeechPipeline
+from rnk_agent.vision import CameraModel, annotate, model_from_config, panorama
 from rnk_agent.web.server import run_dashboard
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -29,6 +30,9 @@ VALID_ACTIONS = {
     "ptz_absolute",
     "ptz_relative",
     "ptz_home",
+    "look_floor",
+    "look_ahead",
+    "scan",
     "say",
     "reset_errors",
     "todo_add",
@@ -99,29 +103,113 @@ def parse_action(raw_text: str) -> tuple[str, dict[str, Any]]:
     return thoughts, data
 
 
+@dataclass
+class ActionContext:
+    """What actions beyond the platform/notes need: the camera model and
+    vision settings (look/scan), and images to attach to the next step."""
+
+    vision: VisionConfig = field(default_factory=VisionConfig)
+    camera_model: CameraModel = field(default_factory=CameraModel)
+    attached_images: list[tuple[str, bytes]] = field(default_factory=list)
+
+
+# Heading changes below this after a straight move aren't worth mentioning.
+_DRIFT_NOTE_DEG = 1.5
+
+
+def _motion_result(kind: str, value: float, report: dict[str, Any] | None) -> dict[str, Any]:
+    """Result of a finished move/rotate, from the platform's motion report.
+
+    The platform only acknowledges a command as "queued"; this is called
+    after wait_until_idle(), which raises on a motion error, so the wheels
+    did turn the full amount. Say so explicitly - a bare "queued" made the
+    model believe the robot had not moved - and pass on what the wheels
+    measured: drift, duration, suspected contact.
+    """
+    if kind == "move":
+        result: dict[str, Any] = {"status": "completed", "moved_cm": value,
+                                  "note": "wheels turned the full distance"}
+    else:
+        result = {"status": "completed", "rotated_deg": value,
+                  "note": "wheels turned the full angle"}
+    if not report:
+        return result
+    heading = float(report.get("heading_change_deg") or 0.0)
+    if kind == "move":
+        result["measured"] = {"distance_cm": report.get("distance_cm"), "heading_change_deg": heading}
+        if abs(heading) >= _DRIFT_NOTE_DEG:
+            result["drift"] = (
+                f"your heading drifted {abs(heading):.0f} deg to the "
+                f"{'right' if heading > 0 else 'left'} during this move"
+            )
+    else:
+        result["measured"] = {"rotated_deg": heading}
+    result["measured"]["duration_s"] = report.get("duration_s")
+    if report.get("contact_suspected"):
+        reasons = "; ".join(report.get("contact_reasons") or [])
+        result["warning"] = (
+            f"possible contact with an obstacle ({reasons}). You may have bumped or "
+            "pushed something. Look at the floor in front of you (look_floor) before "
+            "driving on."
+        )
+    return result
+
+
+def _look(platform: PlatformClient, pan: float, tilt: float) -> dict[str, Any]:
+    result = platform.camera_ptz_absolute(pan=pan, tilt=tilt)
+    return {**result, "settled_at": platform.wait_until_camera_idle(target=(pan, tilt))}
+
+
+def _scan(platform: PlatformClient, ctx: ActionContext) -> dict[str, Any]:
+    """Look all around and attach one stitched, labeled panorama to the next
+    step; the camera returns to where it was."""
+    before = platform.camera_status()
+    tilt = ctx.vision.scan_tilt
+    tiles: list[tuple[bytes, float, float]] = []
+    for pan in sorted(ctx.vision.scan_pans):
+        status = _look(platform, pan, tilt)["settled_at"]
+        time.sleep(0.3)  # let the image catch up with the reported position
+        actual_pan = status.get("pan") if isinstance(status.get("pan"), (int, float)) else pan
+        actual_tilt = status.get("tilt") if isinstance(status.get("tilt"), (int, float)) else tilt
+        tiles.append((platform.camera_snapshot(), float(actual_pan), float(actual_tilt)))
+    if isinstance(before.get("pan"), (int, float)) and isinstance(before.get("tilt"), (int, float)):
+        _look(platform, float(before["pan"]), float(before["tilt"]))
+    image = panorama(tiles, ctx.camera_model)
+    ctx.attached_images.append((
+        f"Panorama from your scan action: {len(tiles)} views, left to right, from behind-left "
+        "through ahead to behind-right. The numbers along the top of each view are the "
+        "rotate value that would turn you to face that direction.",
+        image,
+    ))
+    return {"status": "ok", "views": len(tiles),
+            "note": "the panorama is attached to your next step, after the current frame"}
+
+
 def execute_action(
     platform: PlatformClient,
     todo: TodoList,
     notebook: ObservationsNotebook,
     action: str,
     params: dict[str, Any],
+    ctx: ActionContext | None = None,
 ) -> dict[str, Any]:
-    # move/rotate: the platform only acknowledges a command as "queued";
-    # wait_until_idle() raises on a motion error or timeout, so getting past
-    # it means the wheels turned the full amount. Report that explicitly -
-    # a bare "queued" made the model believe the robot had not moved.
+    ctx = ctx or ActionContext()
     if action == "move":
         cm = float(params["cm"])
-        platform.move(cm)
-        platform.wait_until_idle()
-        return {"status": "completed", "moved_cm": cm,
-                "note": "wheels turned the full distance"}
+        command_id = platform.move(cm).get("id")
+        status = platform.wait_until_idle(command_id)
+        return _motion_result("move", cm, platform.motion_report(status, command_id))
     if action == "rotate":
         deg = float(params["deg"])
-        platform.rotate(deg)
-        platform.wait_until_idle()
-        return {"status": "completed", "rotated_deg": deg,
-                "note": "wheels turned the full angle"}
+        command_id = platform.rotate(deg).get("id")
+        status = platform.wait_until_idle(command_id)
+        return _motion_result("rotate", deg, platform.motion_report(status, command_id))
+    if action == "look_floor":
+        return _look(platform, 0.0, -0.85)
+    if action == "look_ahead":
+        return _look(platform, 0.0, ctx.camera_model.tilt_level)
+    if action == "scan":
+        return _scan(platform, ctx)
     if action == "ptz_absolute":
         pan, tilt = float(params["pan"]), float(params["tilt"])
         result = platform.camera_ptz_absolute(pan=pan, tilt=tilt, zoom=params.get("zoom"))
@@ -218,6 +306,7 @@ class SectionTemplates:
     sub-prompts substituted into the main system prompt template."""
 
     body: str
+    pose: str
     todo: str
     observations: str
     camera: str
@@ -234,6 +323,7 @@ def _resolve_prompt_path(raw_path: str) -> Path:
 def load_section_templates(loop_config: LoopConfig) -> SectionTemplates:
     return SectionTemplates(
         body=_resolve_prompt_path(loop_config.body_section_path).read_text(),
+        pose=_resolve_prompt_path(loop_config.pose_section_path).read_text(),
         todo=_resolve_prompt_path(loop_config.todo_section_path).read_text(),
         observations=_resolve_prompt_path(loop_config.observations_section_path).read_text(),
         camera=_resolve_prompt_path(loop_config.camera_section_path).read_text(),
@@ -241,10 +331,30 @@ def load_section_templates(loop_config: LoopConfig) -> SectionTemplates:
     )
 
 
-def _render_camera_status(status: dict[str, Any] | None) -> str:
+def _render_camera_status(status: dict[str, Any] | None, model: CameraModel | None = None) -> str:
     if status is None:
         return "unknown - could not reach the platform to query it this step."
-    return f"pan={status.get('pan')}, tilt={status.get('tilt')}, zoom={status.get('zoom')} (moving={status.get('moving')})"
+    text = f"pan={status.get('pan')}, tilt={status.get('tilt')}"
+    pan, tilt = status.get("pan"), status.get("tilt")
+    if model is not None and isinstance(pan, (int, float)) and isinstance(tilt, (int, float)):
+        text += f" ({model.describe_view(float(pan), float(tilt))})"
+    return text
+
+
+def _render_pose(pose: dict[str, Any] | None) -> str:
+    if not isinstance(pose, dict) or not all(
+        isinstance(pose.get(k), (int, float)) for k in ("x_cm", "y_cm", "heading_deg")
+    ):
+        return ""
+    x, y, h = pose["x_cm"], pose["y_cm"], pose["heading_deg"]
+    side = "right" if x >= 0 else "left"
+    ahead = "forward" if y >= 0 else "backward"
+    turn = "clockwise/right" if h >= 0 else "counter-clockwise/left"
+    return (
+        f"You are {abs(y):.0f} cm {ahead} and {abs(x):.0f} cm {side} of your starting point "
+        f"(directions as you were facing at the start). Heading {h:+.0f} deg: turned "
+        f"{abs(h):.0f} deg {turn} from your starting direction."
+    )
 
 
 def _build_system_prompt(
@@ -255,6 +365,8 @@ def _build_system_prompt(
     camera_status: dict[str, Any] | None,
     current_time: str,
     previous_step_time: str | None,
+    pose: dict[str, Any] | None = None,
+    camera_model: CameraModel | None = None,
 ) -> str:
     todo_items = todo.render_items()
     todo_section = "" if not todo_items else sections.todo.replace("%%TODO_ITEMS%%", todo_items)
@@ -264,7 +376,11 @@ def _build_system_prompt(
         "" if not observation_items else sections.observations.replace("%%OBSERVATION_ITEMS%%", observation_items)
     )
 
-    camera_section = sections.camera.replace("%%CAMERA_STATUS%%", _render_camera_status(camera_status))
+    camera_section = sections.camera.replace(
+        "%%CAMERA_STATUS%%", _render_camera_status(camera_status, camera_model)
+    )
+    pose_text = _render_pose(pose)
+    pose_section = "" if not pose_text else sections.pose.replace("%%POSE%%", pose_text)
 
     time_section = sections.time.replace("%%CURRENT_TIME%%", current_time).replace(
         "%%PREVIOUS_STEP_TIME%%", previous_step_time or "N/A - this is the first step"
@@ -273,6 +389,7 @@ def _build_system_prompt(
     prompt = base_prompt
     prompt = prompt.replace("%%BODY%%", sections.body.strip())
     prompt = prompt.replace("%%CAMERA%%", camera_section.strip())
+    prompt = prompt.replace("%%POSE%%", pose_section.strip())
     prompt = prompt.replace("%%TIME%%", time_section.strip())
     prompt = prompt.replace("%%TODO%%", todo_section.strip())
     prompt = prompt.replace("%%OBSERVATIONS%%", observations_section.strip())
@@ -286,6 +403,40 @@ def _save_frame(frames_dir: Path, iteration: int, ts: str, jpeg_bytes: bytes) ->
     filename = f"{iteration:05d}_{ts}.jpg"
     (frames_dir / filename).write_bytes(jpeg_bytes)
     return f"frames/{filename}"
+
+
+def _safe_camera_status(platform: PlatformClient) -> dict[str, Any] | None:
+    try:
+        return platform.camera_status()
+    except PlatformError as exc:
+        print(f"[camera status error] {exc}")
+        return None
+
+
+def _capture(
+    platform: PlatformClient,
+    vision: VisionConfig,
+    camera_model: CameraModel,
+    frames_dir: Path,
+    iteration: int,
+    ts: str,
+) -> tuple[bytes | None, str | None, dict[str, Any] | None]:
+    """Camera status + snapshot, annotated for the model (see
+    rnk_agent.vision) and saved. Returns (frame the model sees, its path
+    relative to log_dir, camera status)."""
+    camera_status = _safe_camera_status(platform)
+    raw = _safe_snapshot(platform)
+    if raw is None:
+        return None, None, camera_status
+    frame = raw
+    if vision.annotate_frames and camera_status is not None:
+        pan, tilt = camera_status.get("pan"), camera_status.get("tilt")
+        if isinstance(pan, (int, float)) and isinstance(tilt, (int, float)):
+            frame = annotate(raw, float(pan), float(tilt), camera_model)
+    path = _save_frame(frames_dir, iteration, ts, frame)
+    if vision.keep_raw_frames and frame is not raw:
+        (frames_dir / f"{iteration:05d}_{ts}_raw.jpg").write_bytes(raw)
+    return frame, path, camera_status
 
 
 def _safe_snapshot(platform: PlatformClient) -> bytes | None:
@@ -349,6 +500,12 @@ def _write_step_record(steps_dir: Path, iteration: int, ts: str, record: dict[st
 def run_loop(config: AppConfig) -> None:
     platform = PlatformClient(config.platform, config.tts)
     llm = LLMClient(config.llm)
+    camera_model = model_from_config(config.vision)
+    action_ctx = ActionContext(vision=config.vision, camera_model=camera_model)
+    try:
+        platform.reset_pose()  # odometry "since start" = since the agent started
+    except PlatformError as exc:
+        print(f"[pose] could not reset the odometry pose: {exc}")
 
     base_system_prompt = _resolve_prompt_path(config.loop.system_prompt_path).read_text()
     section_templates = load_section_templates(config.loop)
@@ -392,11 +549,11 @@ def run_loop(config: AppConfig) -> None:
         )
         control.pause()
 
-    previous_frame = _safe_snapshot(platform)
     initial_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    previous_frame_path = (
-        _save_frame(frames_dir, 0, initial_ts, previous_frame) if previous_frame is not None else None
+    previous_frame, previous_frame_path, _ = _capture(
+        platform, config.vision, camera_model, frames_dir, 0, initial_ts
     )
+    attached_images: list[tuple[str, bytes]] = []
     last_action: dict[str, Any] | None = None
     last_result = ""
     last_thoughts = ""
@@ -428,24 +585,20 @@ def run_loop(config: AppConfig) -> None:
             print("Reached max_iterations, stopping.")
             break
 
-        current_frame = _safe_snapshot(platform)
         now = datetime.now(timezone.utc)
         ts = now.strftime("%Y%m%dT%H%M%S%fZ")
         current_time = now.isoformat(timespec="seconds")
-        current_frame_path = _save_frame(frames_dir, iteration, ts, current_frame) if current_frame is not None else None
+        current_frame, current_frame_path, camera_status = _capture(
+            platform, config.vision, camera_model, frames_dir, iteration, ts
+        )
         step_prev_frame_path = previous_frame_path  # this iteration's "previous", before any update below
 
         try:
-            camera_status = platform.camera_status()
-        except PlatformError as exc:
-            print(f"[camera status error] {exc}")
-            camera_status = None
-
-        try:
-            motor_error = platform.schedule_status().get("error")
+            schedule = platform.schedule_status()
+            motor_error, pose = schedule.get("error"), schedule.get("pose")
         except PlatformError as exc:
             print(f"[schedule status error] {exc}")
-            motor_error = None
+            motor_error, pose = None, None
 
         heard_messages = microphone.poll()
         audio_connected = speech_pipeline.is_connected()
@@ -453,7 +606,8 @@ def run_loop(config: AppConfig) -> None:
             iteration, last_action, last_result, last_thoughts, heard_messages, motor_error, audio_connected
         )
         system_prompt = _build_system_prompt(
-            base_system_prompt, section_templates, todo, notebook, camera_status, current_time, previous_step_time
+            base_system_prompt, section_templates, todo, notebook, camera_status, current_time,
+            previous_step_time, pose=pose, camera_model=camera_model,
         )
         # snapshot todo/observations as fed into this step's prompt, before this step's own actions run
         todo_snapshot = todo.items()
@@ -461,7 +615,7 @@ def run_loop(config: AppConfig) -> None:
 
         print(f"\n=== Step {iteration} ===")
         try:
-            chat_result = llm.chat(system_prompt, user_text, previous_frame, current_frame)
+            chat_result = llm.chat(system_prompt, user_text, previous_frame, current_frame, attached_images)
         except LLMError as exc:
             print(f"[llm error] {exc}")
             _write_step_record(
@@ -498,6 +652,7 @@ def run_loop(config: AppConfig) -> None:
             last_action = None
             last_result = f"error: could not parse previous reply ({exc})"
             last_thoughts = ""
+            attached_images = []  # the model has seen them
             previous_frame = current_frame
             previous_frame_path = current_frame_path
             _write_step_record(
@@ -544,9 +699,11 @@ def run_loop(config: AppConfig) -> None:
                 continue
             print(f"action: {step_action['action']} params: {step_action['params']}")
             try:
-                result = execute_action(platform, todo, notebook, step_action["action"], step_action["params"])
+                result = execute_action(
+                    platform, todo, notebook, step_action["action"], step_action["params"], action_ctx
+                )
                 results.append({"action": step_action["action"], "ok": result})
-                if step_action["action"] in {"ptz_absolute", "ptz_relative", "ptz_home"}:
+                if step_action["action"] in {"ptz_absolute", "ptz_relative", "ptz_home", "look_floor", "look_ahead"}:
                     camera_moved = True
             except (PlatformError, NoteError, KeyError, TypeError, ValueError) as exc:
                 print(f"[action error] {exc}")
@@ -590,6 +747,12 @@ def run_loop(config: AppConfig) -> None:
                 commands=commands,
             ),
         )
+
+        # images produced by this step's actions (scan) go to the next step
+        attached_images = action_ctx.attached_images
+        action_ctx.attached_images = []
+        for n, (_, image) in enumerate(attached_images):
+            (frames_dir / f"{iteration:05d}_{ts}_attached{n}.jpg").write_bytes(image)
 
         last_action = action_obj
         last_thoughts = thoughts

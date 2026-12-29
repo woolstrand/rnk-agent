@@ -122,6 +122,7 @@ class LoopConfig:
     # %%BODY%%: static facts about the robot's body/camera (measured, see
     # field_notes/), shared by all system prompt variants
     body_section_path: str = "prompts/sections/body.txt"
+    pose_section_path: str = "prompts/sections/pose.txt"
     todo_section_path: str = "prompts/sections/todo.txt"
     observations_section_path: str = "prompts/sections/observations.txt"
     camera_section_path: str = "prompts/sections/camera.txt"
@@ -138,6 +139,23 @@ class DashboardConfig:
 
 
 @dataclass
+class VisionConfig:
+    """Frame annotation and the camera model behind it, see rnk_agent.vision."""
+
+    annotate_frames: bool = True
+    keep_raw_frames: bool = True
+    f_px: float = 418.0
+    height_cm: float = 18.8
+    edge_offset_cm: float = 7.5
+    tilt_level: float = -0.507
+    tilt_deg_per_unit: float = 56.0
+    pan_deg_per_unit: float = 180.0
+    axis_x: float = 250.0
+    scan_pans: list[float] = field(default_factory=lambda: [-0.8, -0.4, 0.0, 0.4, 0.8])
+    scan_tilt: float = -0.5
+
+
+@dataclass
 class AppConfig:
     platform: PlatformConfig = field(default_factory=PlatformConfig)
     tts: TTSConfig = field(default_factory=TTSConfig)
@@ -147,6 +165,7 @@ class AppConfig:
     vad: VADConfig = field(default_factory=VADConfig)
     stt: STTConfig = field(default_factory=STTConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
 
 
 def load_config(path: Path | None = None) -> AppConfig:
@@ -171,4 +190,5 @@ def load_config(path: Path | None = None) -> AppConfig:
         vad=VADConfig(**raw.get("vad", {})),
         stt=STTConfig(**raw.get("stt", {})),
         dashboard=DashboardConfig(**raw.get("dashboard", {})),
+        vision=VisionConfig(**raw.get("vision", {})),
     )

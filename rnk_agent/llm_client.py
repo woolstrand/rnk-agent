@@ -93,6 +93,7 @@ class LLMClient:
         user_text: str,
         previous_frame_jpeg: bytes | None,
         current_frame_jpeg: bytes | None,
+        extra_images: list[tuple[str, bytes]] | None = None,
     ) -> ChatResponse:
         """Send one turn (system prompt + text + up to two images) via LM
         Studio's native /api/v1/chat and return the assistant's reply text
@@ -103,6 +104,8 @@ class LLMClient:
         input_items: list[dict[str, Any]] = [{"type": "text", "content": user_text}]
         input_items += _frame_input_items(previous_frame_jpeg, "Previous frame:")
         input_items += _frame_input_items(current_frame_jpeg, "Current frame:")
+        for label, jpeg in extra_images or []:
+            input_items += _frame_input_items(jpeg, label)
 
         payload = {
             "model": model,

@@ -66,12 +66,29 @@ class PlatformClient:
         """Clear a recorded stall/obstacle error, re-enabling new move/rotate commands."""
         return self._request("POST", "/rnk/errors/reset")
 
-    def wait_until_idle(self) -> dict[str, Any]:
+    def reset_pose(self) -> dict[str, Any]:
+        """Make the current position/heading the origin of the odometry pose."""
+        return self._request("POST", "/rnk/pose/reset")
+
+    @staticmethod
+    def motion_report(status: dict[str, Any], command_id: int | None) -> dict[str, Any] | None:
+        """The platform's report for ``command_id`` (actual wheel travel,
+        heading change, duration, suspected contact), if ``status`` (from
+        GET /rnk/schedule) has it. Older platform versions have none."""
+        report = status.get("last_motion")
+        if not isinstance(report, dict):
+            return None
+        if command_id is not None and report.get("id") != command_id:
+            return None
+        return report
+
+    def wait_until_idle(self, command_id: int | None = None) -> dict[str, Any]:
         """Poll GET /rnk/schedule until the queue is empty and nothing is running.
 
         Raises PlatformError if the platform recorded a motion error (stall,
         obstacle) - so the move/rotate that caused it is reported as failed
         right away instead of "ok" - or if it's still moving at the timeout.
+        The error says how far the wheels got, if the platform reports it.
         """
         deadline = time.monotonic() + self._config.poll_timeout_s
         status = self.schedule_status()
@@ -80,7 +97,15 @@ class PlatformClient:
             status = self.schedule_status()
         error = status.get("error")
         if error:
-            raise PlatformError(f"motion failed: {error.get('message', error)}")
+            message = f"motion failed: {error.get('message', error)}"
+            report = self.motion_report(status, command_id)
+            if report:
+                message += (
+                    f" - before stopping the wheels moved {report.get('distance_cm')} cm on "
+                    f"average (left {report.get('left_cm')}, right {report.get('right_cm')}), "
+                    f"heading changed {report.get('heading_change_deg')} deg"
+                )
+            raise PlatformError(message)
         if status.get("busy"):
             raise PlatformError(
                 f"platform still moving after {self._config.poll_timeout_s}s; "

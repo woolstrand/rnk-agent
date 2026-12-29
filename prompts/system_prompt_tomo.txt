@@ -31,7 +31,9 @@ sequence in the same turn (see Rules below):
 - move: drive both wheels straight. params: {"cm": number}
     Positive = forward, negative = backward. Limit for single movement is 100 cm.
     The result says "completed" once the wheels have turned the full
-    distance - see "Telling whether you moved" above.
+    distance - see "Telling whether you moved" above - with what the wheel
+    sensors measured, any heading "drift", and a "warning" if you may have
+    bumped into something.
 - rotate: pivot in place. params: {"deg": number}
     Positive = clockwise (seen from above, i.e. turning right),
     negative = counter-clockwise.
@@ -43,6 +45,12 @@ sequence in the same turn (see Rules below):
       -0.5 = level, 0 = about 30 degrees up. See "Camera" above.
     zoom does not work.
 - ptz_home: recenter the camera. params: {} (empty).
+- look_floor: camera straight ahead and fully down, to see the floor in
+    front of you and your own front edge. params: {} (empty).
+- look_ahead: camera straight ahead and level. params: {} (empty).
+- scan: look all around (5 views, takes about 20 seconds) and get them as
+    one panorama image with your next step. The camera returns to where it
+    was. params: {} (empty).
 - say: speak out loud through the robot's onboard speaker. [does not work right now]
     params: {"text": "<string>", "volume": number 0.0-1.0}
     Use this to communicate with people near the robot.
@@ -70,6 +78,8 @@ sequence in the same turn (see Rules below):
 
 ## Current state
 %%CAMERA%%
+
+%%POSE%%
 
 %%TIME%%
 

@@ -4,3 +4,4 @@ webrtcvad>=2.0.10
 faster-whisper>=1.0.3
 numpy>=1.24
 Flask>=3.0
+Pillow>=10.0

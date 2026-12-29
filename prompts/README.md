@@ -6,6 +6,7 @@
 | `system_prompt_tomo.txt` | Persona variant; same tools/body sections. |
 | `sections/body.txt` | `%%BODY%%` - measured facts about the robot's body, camera and motion. Static, shared by both prompts. |
 | `sections/camera.txt` | `%%CAMERA%%` - current pan/tilt, filled in every step. |
+| `sections/pose.txt` | `%%POSE%%` - wheel-odometry position since the agent started (from the platform's `GET /rnk/schedule` `pose`; omitted on older platforms). |
 | `sections/time.txt` | `%%TIME%%` - current / previous step time. |
 | `sections/todo.txt` | `%%TODO%%` - agent's todo list (omitted when empty). |
 | `sections/observations.txt` | `%%OBSERVATIONS%%` - agent's notebook (omitted when empty). |
@@ -24,16 +25,50 @@ mount or the chassis change.
 |---|---|
 | ~90° field of view; driving changes the picture little; distant objects grow ~10-20% per 30-50 cm | robot rotated 20° -> scene shifted ~145 px of 640 (frames 006-007); bin width 75 -> 87 -> 112 px over 50 cm steps at ~2-3 m (014-024) |
 | "completed" = wheels turned the full amount | platform encoders; `move`/`rotate` results are now reported as `completed` by `agent_loop.execute_action` (they used to be the platform's "queued" acknowledgement, which led a local Qwen 27B to conclude the robot never moved) |
-| every 10° of rotation ≈ 1/9 of the picture width | ~7.3 px/deg on 640 px |
+| every 10° of rotation shifts the picture by one tick of the scale | ~7.3 px/deg on 640 px |
 | pan 0.1 ≈ 18°, ±1 = behind you, own body visible at \|pan\| > 0.6 | frames 008-010, 053-056 (agent pan convention: positive = right; the raw rnk-rpi pan is the opposite sign) |
 | tilt -0.5 = level, 0 ≈ 30° up, -0.85 = lowest with own front edge visible | tilt series 001-005, horizon at tilt -0.45 (011), platform edge 036-050 |
-| front edge + arrow at ~40% from the left marks straight ahead | arrow at x ≈ 250 of 640 at pan 0 (036-050) |
-| floor-contact distance bands at tilt -0.85 (edge / lower half / middle / upper third = touching / <25 cm / ~50 cm / ~1 m) | backing away from the bin 5-100 cm with encoder-measured steps (038-051) |
-| rotate ≈ 90 x (x_fraction - 0.4) to face something | FOV + arrow offset above |
-| rotations accurate to a few degrees; forward moves drift right a few degrees | controller logs in `log.jsonl` (rotate 18-180° within 1-3°; left wheel coasts +7..+22 ticks forward) |
-| bumping light objects causes no error | contact with the bin, step 13 in `log.jsonl` |
+| front edge + arrow mark straight ahead | arrow at x ≈ 250 of 640 at pan 0 (036-050) |
+| distances from the yellow floor lines; size change beyond 2 m | backing away from the bin 5-100 cm with encoder-measured steps (038-051), see "Frame annotation" |
+| rotations accurate to a few degrees; moves drift a few degrees (now reported per move) | controller logs in `log.jsonl` (rotate 18-180° within 1-3°; left wheel coasts +7..+22 ticks forward); rnk-rpi now compensates the coast and reports the heading change |
+| contact warning in move results | bumping the bin raised no error (step 13 in `log.jsonl`); rnk-rpi now reports a suspected contact |
 | look from two positions when counting | chair count went 5 -> 6 -> 7 as the viewpoint changed |
 | blurred picture after a large camera move | mid-pan frames 052, 055-057; the agent now also waits for the reported position to reach the target (`PlatformClient.wait_until_camera_idle`) |
+
+## Frame annotation (`rnk_agent/vision.py`)
+
+Since 2026-12-29 (second change set) every frame is annotated before the
+model sees it (`vision.annotate_frames`), and the prompt explains the
+marks instead of giving numeric rules of thumb:
+
+| Mark | Replaces | Basis |
+|---|---|---|
+| rotate scale along the top (ticks every 10°, labels every 30°) | "rotate ≈ 90 x (x_fraction - 0.4)" | equidistant lens, 418 px/rad (~7.3 px/deg), body axis at x = 250 |
+| cyan straight-ahead line | "the arrow is ~40% from the left" | same |
+| yellow floor lines 25/50/100/200 cm | the distance bands at tilt -0.85 / -0.6 | camera model fitted to the bin measurements: height 18.8 cm, 7.5 cm behind the front edge, level at tilt -0.507, rms error 6 px over 9 points (`tools/fit_camera_model.py`) |
+| caption (camera direction in words) | - | pan/tilt scales |
+
+The unannotated frame is kept next to the annotated one in the log
+(`*_raw.jpg`, `vision.keep_raw_frames`) for re-measuring.
+
+Open question: whether the camera is turned ~9.6° right of the body axis,
+or the arrow on the edge is off-centre (or the camera sits ~1.3 cm right of
+the centre line). The scale assumes the first. Check: put a far object on
+the cyan line, drive straight 1 m, and see if it stays on the line (use the
+move result's heading change to correct for drift); if it ends up at the
+image centre instead, set `vision.axis_x: 320`.
+
+## Motion results, pose and new actions
+
+- `move`/`rotate` results carry the platform's motion report:
+  `measured` (distance or angle from the wheel sensors), `drift` (heading
+  change of a straight move, when ≥ 1.5°) and `warning` (suspected contact:
+  a wheel stopped while driven, or the move took over twice its planned
+  time). A failed move's error says how far the wheels got.
+- `look_floor` / `look_ahead`: one-word camera positions for the two most
+  used views (tilt -0.85 / level, pan 0).
+- `scan`: 5 views at `vision.scan_pans`, stitched into one panorama with
+  rotate scales, attached to the next step as an extra image.
 
 ## Removed from the prompts (contradicted by measurements)
 
@@ -45,3 +80,5 @@ mount or the chassis change.
   spirit, now with the 0.1 ≈ 18° scale and the own-body note.
 - "In case of blurry image skip turn once ..." - replaced by the camera
   wait fix plus "check that the picture is sharp" in the body section.
+- (second change set) "rotate ≈ 90 x (x_fraction - 0.4)" and the
+  tilt -0.85 distance bands - replaced by the drawn scale and floor lines.
