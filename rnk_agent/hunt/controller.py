@@ -202,7 +202,7 @@ class Hunt:
             self._misses += 1
             if self._misses >= 2:
                 self._misses = 0
-                self.voice.say(random.choice(phrases.SEARCH), chance=0.3)
+                self.voice.say(random.choice(phrases.SEARCH), chance=0.25)
                 self._save(frame, None, "search")
                 self._motion("rotate", cfg.search_step_deg * self._search_dir)
             return
