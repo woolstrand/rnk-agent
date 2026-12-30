@@ -121,7 +121,9 @@ vision:
   tilt_level: -0.507
   tilt_deg_per_unit: 56.0
   pan_deg_per_unit: 180.0
-  axis_x: 250.0
+  # image column of straight-ahead at pan 0: 320 = centre, since the
+  # rnk-rpi corrects the camera mount's ~9.6 deg turn (CAMERA_PAN_ZERO)
+  axis_x: 320.0
   # pan positions for the scan action (agent convention, + = right); with
   # the ~88 deg view, 5 positions 72 deg apart cover all around
   scan_pans: [-0.8, -0.4, 0.0, 0.4, 0.8]

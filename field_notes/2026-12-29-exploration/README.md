@@ -29,7 +29,7 @@ unless marked "agent". The agent's `platform_client` flips pan:
 | Level (horizon at image center) | **tilt ≈ -0.5** | far floor/wall line near image center at tilt -0.45 (011) |
 | tilt 0 | looks **~25-30° up**: mostly ceiling, people's torsos | 004, 005 |
 | Lowest tilt | ≈ -0.85..-0.9 (asking -1.0 gives little more than -0.85) | 001 vs 002 |
-| Robot's straight-ahead in the image (pan 0) | **x ≈ 250, not 320** (camera ~9-10° right of the chassis axis, or the arrow mark is off-center) | arrow on the platform edge, frames 036-050 |
+| Robot's straight-ahead in the image (pan 0) | **x ≈ 250, not 320** (camera ~9-10° right of the chassis axis, or the arrow mark is off-center) | arrow on the platform edge, frames 036-050. **Resolved 2026-12-30:** the arrow is centred and points straight; the camera mount is turned ~9.6° right. The rnk-rpi now corrects pan (`CAMERA_PAN_ZERO` = 0.053), so these frames predate the correction |
 
 What the current prompt gets wrong:
 - "Camera has really small FOV. Objects appear much closer than they really

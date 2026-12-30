@@ -28,7 +28,7 @@ mount or the chassis change.
 | every 10° of rotation shifts the picture by one tick of the scale | ~7.3 px/deg on 640 px |
 | pan 0.1 ≈ 18°, ±1 = behind you, own body visible at \|pan\| > 0.6 | frames 008-010, 053-056 (agent pan convention: positive = right; the raw rnk-rpi pan is the opposite sign) |
 | tilt -0.5 = level, 0 ≈ 30° up, -0.85 = lowest with own front edge visible | tilt series 001-005, horizon at tilt -0.45 (011), platform edge 036-050 |
-| front edge + arrow mark straight ahead | arrow at x ≈ 250 of 640 at pan 0 (036-050) |
+| front edge + arrow mark straight ahead | arrow at x ≈ 250 of 640 at pan 0 (036-050): the camera mount is turned 9.6°, now corrected by the rnk-rpi |
 | distances from the yellow floor lines; size change beyond 2 m | backing away from the bin 5-100 cm with encoder-measured steps (038-051), see "Frame annotation" |
 | rotations accurate to a few degrees; moves drift a few degrees (now reported per move) | controller logs in `log.jsonl` (rotate 18-180° within 1-3°; left wheel coasts +7..+22 ticks forward); rnk-rpi now compensates the coast and reports the heading change |
 | contact warning in move results | bumping the bin raised no error (step 13 in `log.jsonl`); rnk-rpi now reports a suspected contact |
@@ -43,7 +43,7 @@ marks instead of giving numeric rules of thumb:
 
 | Mark | Replaces | Basis |
 |---|---|---|
-| rotate scale along the top (ticks every 10°, labels every 30°) | "rotate ≈ 90 x (x_fraction - 0.4)" | equidistant lens, 418 px/rad (~7.3 px/deg), body axis at x = 250 |
+| rotate scale along the top (ticks every 10°, labels every 30°) | "rotate ≈ 90 x (x_fraction - 0.4)" | equidistant lens, 418 px/rad (~7.3 px/deg), body axis at the image centre (x = 320; the rnk-rpi corrects the camera mount's 9.6° turn) |
 | cyan straight-ahead line | "the arrow is ~40% from the left" | same |
 | yellow floor lines 25/50/100/200 cm | the distance bands at tilt -0.85 / -0.6 | camera model fitted to the bin measurements: height 18.8 cm, 7.5 cm behind the front edge, level at tilt -0.507, rms error 6 px over 9 points (`tools/fit_camera_model.py`) |
 | caption (camera direction in words) | - | pan/tilt scales |
@@ -51,12 +51,11 @@ marks instead of giving numeric rules of thumb:
 The unannotated frame is kept next to the annotated one in the log
 (`*_raw.jpg`, `vision.keep_raw_frames`) for re-measuring.
 
-Open question: whether the camera is turned ~9.6° right of the body axis,
-or the arrow on the edge is off-centre (or the camera sits ~1.3 cm right of
-the centre line). The scale assumes the first. Check: put a far object on
-the cyan line, drive straight 1 m, and see if it stays on the line (use the
-move result's heading change to correct for drift); if it ends up at the
-image centre instead, set `vision.axis_x: 320`.
+Camera mount (resolved 2026-12-30): the arrow on the platform edge is
+exactly centred and points strictly forward; the camera mount is turned
+~9.6° to the right (the arrow appeared at x ≈ 250 of 640 at the camera's own
+pan 0). The rnk-rpi corrects this (`PAN_ZERO` / `CAMERA_PAN_ZERO`), so pan 0
+from the API is body-forward and the agent's model uses `vision.axis_x: 320`.
 
 ## Motion results, pose and new actions
 

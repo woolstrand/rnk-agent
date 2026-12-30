@@ -40,8 +40,11 @@ class CameraModel:
     tilt_deg_per_unit: float = 56.0
     pan_deg_per_unit: float = 180.0
     # Image column (at 640 px width, pan 0) of the robot's straight-ahead
-    # direction: the arrow on the platform edge is at x ~ 250, not 320.
-    axis_x: float = 250.0
+    # direction. The camera mount is turned ~9.6 deg right (the arrow on
+    # the platform edge showed at x ~ 250 at the camera's own pan 0); the
+    # rnk-rpi corrects that (PAN_ZERO), so pan 0 is body-forward: x = 320.
+    # Set 250 only against an rnk-rpi without the correction.
+    axis_x: float = 320.0
     distance_lines_cm: list[int] = field(default_factory=lambda: [25, 50, 100, 200])
 
     # -- geometry (640x480 coordinates) ------------------------------------

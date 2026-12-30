@@ -153,7 +153,7 @@ class VisionConfig:
     tilt_level: float = -0.507
     tilt_deg_per_unit: float = 56.0
     pan_deg_per_unit: float = 180.0
-    axis_x: float = 250.0
+    axis_x: float = 320.0  # see vision.CameraModel.axis_x
     scan_pans: list[float] = field(default_factory=lambda: [-0.8, -0.4, 0.0, 0.4, 0.8])
     scan_tilt: float = -0.5
 
