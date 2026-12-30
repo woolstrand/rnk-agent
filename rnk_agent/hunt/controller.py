@@ -13,6 +13,7 @@ geometry (feet row -> distance, column -> rotate angle) is fetched once.
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from dataclasses import dataclass
@@ -38,11 +39,20 @@ class HuntConfig:
     duration_s: float = 300.0
     move_speed: float = 1.0
     rotate_speed: float = 0.6
-    aim_tolerance_deg: float = 10.0
+    # Kids never stand still in the centre: within aim_tolerance_deg lunge
+    # straight away; within turn_and_lunge_deg turn and lunge in one go,
+    # without waiting for a fresh frame; beyond that, turn only. (With a
+    # 10 deg tolerance and re-aiming after every turn the robot mostly
+    # rotated on the spot, field test 2026-12-30.)
+    aim_tolerance_deg: float = 15.0
+    turn_and_lunge_deg: float = 70.0
     stop_short_cm: float = 10.0  # aim lunges this far short of the feet
-    min_lunge_cm: float = 12.0
+    # Short moves never reach speed and stalled at the start in the field
+    # test (counted as false touches); keep lunges long enough to get going.
+    min_lunge_cm: float = 20.0
     max_lunge_cm: float = 120.0
     close_cm: float = 55.0  # a bump counts as a touch if the target was this close
+    touch_min_travel_cm: float = 8.0  # ... and the robot really moved before it
     reverse_cm: float = 25.0  # back off when the camera is blocked / after a bump
     search_step_deg: float = 60.0
     stream_latency_s: float = 0.4  # use frames at least this much newer than a motion's end
@@ -52,6 +62,30 @@ class HuntConfig:
     reannounce_s: float = 25.0
     dry_run: bool = False
     save_frames: Path | None = None
+
+
+def plan(bearing: float, dist: float, cfg: HuntConfig) -> tuple[int, int | None]:
+    """(rotate degrees or 0, lunge cm or None) for a target at ``bearing``
+    whose feet are ``dist`` cm ahead (floor distance along the camera axis).
+
+    Within ``aim_tolerance_deg``: lunge without turning. Within
+    ``turn_and_lunge_deg``: turn, then lunge right away; the lunge covers
+    the straight-line distance (dist / cos(bearing)). Beyond: turn only.
+    """
+    if abs(bearing) > cfg.turn_and_lunge_deg:
+        return round(bearing), None
+    turn = round(bearing) if abs(bearing) > cfg.aim_tolerance_deg else 0
+    reach = dist / max(math.cos(math.radians(bearing)), 0.5)  # edges are least reliable: at most 2x
+    lunge = min(cfg.max_lunge_cm, max(cfg.min_lunge_cm, reach - cfg.stop_short_cm))
+    return turn, round(lunge)
+
+
+def is_touch(out: "MotionOutcome", dist: float, cfg: HuntConfig) -> bool:
+    """A lunge touched the target: it was close, the robot really moved
+    (a stall at the start is just a failed start), and the wheels felt it
+    (contact suspected or the motion stalled on the way)."""
+    return (dist <= cfg.close_cm and out.distance_cm >= cfg.touch_min_travel_cm
+            and (out.contact or out.stalled))
 
 
 @dataclass
@@ -85,13 +119,15 @@ class Hunt:
         try:
             cmd_id = (self.p.move if kind == "move" else self.p.rotate)(value, speed).get("id")
             report = self._wait_report(cmd_id)
-            if report.get("outcome") in ("error", "failed"):
-                raise PlatformError(report.get("error") or "motion failed")
-            out = MotionOutcome(float(report.get("distance_cm") or 0.0),
-                                bool(report.get("contact_suspected")))
+            stalled = report.get("outcome") in ("error", "failed")
+            out = MotionOutcome(abs(float(report.get("distance_cm") or 0.0)),
+                                bool(report.get("contact_suspected")) or stalled, stalled)
+            if stalled:
+                print(f"  motion stopped after {out.distance_cm:.0f} cm: {report.get('error')}")
+                self.p.reset_errors()
         except PlatformError as exc:
-            print(f"  motion stopped: {exc}")
-            out = MotionOutcome(stalled=True, contact=True)
+            print(f"  motion failed: {exc}")
+            out = MotionOutcome(stalled=True)
             try:
                 self.p.reset_errors()
             except PlatformError:
@@ -106,10 +142,15 @@ class Hunt:
         while time.time() < deadline:
             status = self.p.schedule_status()
             report = status.get("last_motion") or {}
-            if report.get("id") == cmd_id and not status.get("busy"):
+            if status.get("busy"):
+                time.sleep(poll_s)
+                continue
+            if status.get("error"):
+                message = str(status["error"].get("message", status["error"]))
+                base = report if report.get("id") == cmd_id else {}
+                return {**base, "outcome": "error", "error": message}
+            if report.get("id") == cmd_id:
                 return report
-            if status.get("error") and not status.get("busy"):
-                return {"outcome": "error", "error": str(status["error"].get("message", status["error"]))}
             time.sleep(poll_s)
         raise PlatformError(f"motion {cmd_id} did not finish within {timeout}s")
 
@@ -218,15 +259,15 @@ class Hunt:
         self._save(frame, box, f"{name} bearing {bearing:+.0f} dist {dist:.0f}")
         print(f"{name}: bearing {bearing:+.0f} deg, feet {dist:.0f} cm")
 
-        if abs(bearing) > cfg.aim_tolerance_deg:
-            self._motion("rotate", round(bearing))
+        turn, lunge = plan(bearing, dist, cfg)
+        if turn:
+            self._motion("rotate", turn)
+        if lunge is None:
             return
-
-        lunge = min(cfg.max_lunge_cm, max(cfg.min_lunge_cm, dist - cfg.stop_short_cm))
         if random.random() < 0.25:
             self.voice.say(random.choice(phrases.CHASE), chance=1.0)
-        out = self._motion("move", round(lunge))
-        if (out.contact or out.stalled) and dist <= cfg.close_cm:
+        out = self._motion("move", lunge)
+        if is_touch(out, dist, cfg):
             self.score += 1
             if target:
                 target.touches += 1

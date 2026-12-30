@@ -62,6 +62,49 @@ show in the web control panel and in test-run snapshots.
 - Re-fit the camera model with `tools/fit_camera_model.py`; it prints the
   rnk-rpi constants to paste into `app/camera/constants.py`.
 
+## Hunt game (`tools/hunt.py`)
+
+A sci-fi chase game for kids that runs without the LLM: the robot finds
+people in the live camera stream and chases them, fast.
+
+```bash
+# the rnk-server control panel must be running (its go2rtc serves the stream)
+.venv/bin/python tools/hunt.py --minutes 5        # Ctrl-C ends it early
+.venv/bin/python tools/hunt.py --dry-run --save-frames /tmp/hunt   # see/talk, no driving
+```
+
+- Frames: the camera's RTSP stream via go2rtc (`rtsp://localhost:8554/cam1`),
+  decoded by ffmpeg; people found with Apple Vision (macOS, ~10 ms/frame);
+  about one decision per second.
+- Distance (feet row) and direction (column) come from the rnk-rpi's overlay
+  geometry (`GET /rnk/camera/overlay?lines=...`), so it uses the same camera
+  model as every overlay. The camera stays at pan 0, tilt -0.55.
+- Chasing the nearest person: within 15 deg it lunges at once; within 70 deg
+  it turns and lunges in one go (no fresh frame in between); beyond that it
+  only turns. Lunges are 20-120 cm at full speed and aim 10 cm short of the
+  feet.
+- Touch = a lunge at someone within 55 cm that really moved (8+ cm) before
+  the wheels felt contact or stalled. Then it backs off 25 cm.
+- Camera blocked (dark/flat frame): back off 25 cm first.
+- Players are told apart by clothing colours (`rnk_agent/hunt/appearance.py`)
+  and get codenames, kept in `state/hunt_targets.json` between games; a new
+  player is announced after 3 consistent sightings.
+- Speech (Russian, `rnk_agent/hunt/phrases.py`) runs in a background thread
+  and never holds the robot. Touches and new players are always announced;
+  routine lines are random, at most one per 8 s, and dropped when stale.
+
+Field notes (2026-12-30, first games):
+
+- With "turn if more than 10 deg off, then look again" the robot mostly
+  rotated on the spot: kids never stay centred. Hence turn-and-lunge.
+- Short lunges (12 cm) never got up to speed, stalled at the start and were
+  counted as touches although nobody was touched. Hence the 20 cm minimum
+  and the travel requirement for a touch.
+- Капитан Борода and Красный Дракон (both dark with red) are sometimes
+  confused; the kids (red plaid vs grey-green) are told apart reliably.
+- Starting among dining chairs costs a lot of search turning: start the
+  game in open floor.
+
 ## Voice output (text -> speech -> robot speaker)
 
 The `say` action synthesizes speech on the Mac (`rnk_agent.tts`, macOS
