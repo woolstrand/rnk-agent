@@ -29,17 +29,27 @@ mount or the chassis change.
 | pan 0.1 ≈ 18°, ±1 = behind you, own body visible at \|pan\| > 0.6 | frames 008-010, 053-056 (agent pan convention: positive = right; the raw rnk-rpi pan is the opposite sign) |
 | tilt -0.5 = level, 0 ≈ 30° up, -0.85 = lowest with own front edge visible | tilt series 001-005, horizon at tilt -0.45 (011), platform edge 036-050 |
 | front edge + arrow mark straight ahead | arrow at x ≈ 250 of 640 at pan 0 (036-050): the camera mount is turned 9.6°, now corrected by the rnk-rpi |
-| distances from the yellow floor lines; size change beyond 2 m | backing away from the bin 5-100 cm with encoder-measured steps (038-051), see "Frame annotation" |
+| distances from the yellow floor lines; size change beyond 2 m | backing away from the bin 5-100 cm with encoder-measured steps (038-051), see "Frame annotation"; without the overlay, bands per standard view |
 | rotations accurate to a few degrees; moves drift a few degrees (now reported per move) | controller logs in `log.jsonl` (rotate 18-180° within 1-3°; left wheel coasts +7..+22 ticks forward); rnk-rpi now compensates the coast and reports the heading change |
 | contact warning in move results | bumping the bin raised no error (step 13 in `log.jsonl`); rnk-rpi now reports a suspected contact |
 | look from two positions when counting | chair count went 5 -> 6 -> 7 as the viewpoint changed |
 | blurred picture after a large camera move | mid-pan frames 052, 055-057; the agent now also waits for the reported position to reach the target (`PlatformClient.wait_until_camera_idle`) |
 
-## Frame annotation (`rnk_agent/vision.py`)
+## Frame annotation (distance overlay, drawn by the rnk-rpi)
 
-Since 2026-12-29 (second change set) every frame is annotated before the
-model sees it (`vision.annotate_frames`), and the prompt explains the
-marks instead of giving numeric rules of thumb:
+Since 2026-12-29 (second change set) frames carry a distance overlay and
+the prompt explains the marks instead of giving numeric rules of thumb.
+Since 2026-12-30 the overlay is computed and drawn by the rnk-rpi (`app/camera/overlay.py`,
+`GET /rnk/camera/snapshot?overlay=true`), so the agent, the web control
+panel and test runs see identical marks from one camera model.
+
+The overlay can be switched off: `vision.annotate_frames` sets the start
+state, the dashboard's Overlay button switches it while running. The body
+section follows it: text in `[[overlay]]...[[/overlay]]` is kept only with
+the overlay on, `[[no-overlay]]...[[/no-overlay]]` only with it off (plain
+landmark rules computed from the same camera model, e.g. "halfway up the
+look_floor picture is 50 cm"). If the Pi can't draw the overlay for a step,
+that step's prompt automatically uses the no-overlay text.
 
 | Mark | Replaces | Basis |
 |---|---|---|
@@ -48,14 +58,16 @@ marks instead of giving numeric rules of thumb:
 | yellow floor lines 25/50/100/200 cm | the distance bands at tilt -0.85 / -0.6 | camera model fitted to the bin measurements: height 18.8 cm, 7.5 cm behind the front edge, level at tilt -0.507, rms error 6 px over 9 points (`tools/fit_camera_model.py`) |
 | caption (camera direction in words) | - | pan/tilt scales |
 
-The unannotated frame is kept next to the annotated one in the log
-(`*_raw.jpg`, `vision.keep_raw_frames`) for re-measuring.
+The plain frame can be kept next to the overlaid one in the log
+(`*_raw.jpg`, `vision.keep_raw_frames`, off by default: it costs a second
+snapshot per step) for re-measuring.
 
 Camera mount (resolved 2026-12-30): the arrow on the platform edge is
 exactly centred and points strictly forward; the camera mount is turned
 ~9.6° to the right (the arrow appeared at x ≈ 250 of 640 at the camera's own
 pan 0). The rnk-rpi corrects this (`PAN_ZERO` / `CAMERA_PAN_ZERO`), so pan 0
-from the API is body-forward and the agent's model uses `vision.axis_x: 320`.
+from the API is body-forward and the overlay's straight-ahead line is the
+image centre.
 
 ## Motion results, pose and new actions
 

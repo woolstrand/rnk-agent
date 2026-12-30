@@ -25,6 +25,8 @@ class ScheduleResult:
 
 
 class PlatformClient:
+    last_snapshot_overlay: str | None = None
+
     def __init__(self, config: PlatformConfig, tts_config: TTSConfig | None = None):
         self._config = config
         self._base_url = config.base_url.rstrip("/")
@@ -192,16 +194,29 @@ class PlatformClient:
             status = self.camera_status()
         return status
 
-    def camera_snapshot(self) -> bytes:
+    def camera_snapshot(self, overlay: bool = False) -> bytes:
+        """A JPEG frame. With ``overlay`` the rnk-rpi draws the distance
+        overlay on it; ``last_snapshot_overlay`` then says whether it did
+        ("drawn") or could not ("unavailable": plain frame served)."""
         url = f"{self._base_url}/rnk/camera/snapshot"
         params = {"scaled": "true"} if self._config.snapshot_scaled else {}
+        if overlay:
+            params["overlay"] = "true"
         try:
             resp = requests.get(url, params=params, timeout=self._timeout)
         except requests.RequestException as exc:
             raise PlatformError(f"GET /rnk/camera/snapshot failed: {exc}") from exc
         if not resp.ok:
             raise PlatformError(f"GET /rnk/camera/snapshot -> {resp.status_code}: {resp.text}")
+        self.last_snapshot_overlay = resp.headers.get("X-Overlay") if overlay else None
         return resp.content
+
+    def camera_overlay(self) -> dict[str, Any]:
+        """Overlay marks for the camera's current position (GET
+        /rnk/camera/overlay); ``caption`` describes where it points.
+        Directions in it are body-relative words/rotate degrees, so they
+        need no pan sign conversion."""
+        return self._request("GET", "/rnk/camera/overlay")
 
     # -- speech ------------------------------------------------------------
 

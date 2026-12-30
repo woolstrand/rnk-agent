@@ -1,4 +1,4 @@
-"""Fit the camera model used to draw floor-distance lines (rnk_agent/vision.py).
+"""Fit the camera model behind the distance overlay (rnk-rpi app/camera/overlay.py).
 
 Measure: put an object on the floor in front of the robot, move the robot
 to known distances (measured from the robot's front edge, e.g. backing
@@ -12,7 +12,9 @@ points.json = [[tilt, distance_cm, row], ...]. Without an argument the
 2026-12-29 field measurements are used. f_px and tilt_deg_per_unit come
 from independent measurements (rotation/pan and tilt series) and are kept
 fixed; height, edge offset and the level tilt are fitted. Paste the printed
-values into the vision section of config.yaml.
+values into rnk-rpi's app/camera/constants.py (OVERLAY_*) and redeploy; the
+agent, the web control panel and snapshots all use that one model.
+Measure rows on plain frames (snapshot without overlay).
 """
 
 from __future__ import annotations
@@ -82,12 +84,12 @@ def main() -> None:
     print(f"rms error: {math.sqrt(sse / len(data)):.1f} px over {len(data)} points")
     for t, d, r in data:
         print(f"  tilt {t:+.2f} {d:5.0f} cm: measured row {r:3.0f}, model {row(best[0], t, d):5.0f}")
-    print("\nvision:")
-    print(f"  f_px: {F_PX}")
-    print(f"  height_cm: {h:.1f}")
-    print(f"  edge_offset_cm: {offset:.1f}")
-    print(f"  tilt_level: {level:.3f}")
-    print(f"  tilt_deg_per_unit: {TILT_DEG_PER_UNIT}")
+    print("\n# rnk-rpi app/camera/constants.py")
+    print(f"OVERLAY_F_PX = {F_PX}")
+    print(f"OVERLAY_HEIGHT_CM = {h:.1f}")
+    print(f"OVERLAY_EDGE_OFFSET_CM = {offset:.1f}")
+    print(f"OVERLAY_TILT_LEVEL = {level:.3f}")
+    print(f"OVERLAY_TILT_DEG_PER_UNIT = {TILT_DEG_PER_UNIT}")
 
 
 if __name__ == "__main__":

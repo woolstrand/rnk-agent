@@ -7,6 +7,7 @@
   const followState = document.getElementById('followState');
   const loopState = document.getElementById('loopState');
   const pauseResumeBtn = document.getElementById('pauseResumeBtn');
+  const overlayBtn = document.getElementById('overlayBtn');
   const emptyState = document.getElementById('emptyState');
   const mainTab = document.getElementById('mainTab');
   const debugTab = document.getElementById('debugTab');
@@ -37,6 +38,7 @@
   let loadedId = null;
   let activeTab = 'main';
   let loopPaused = false;
+  let overlayOn = null; // unknown until the first status poll
 
   async function api(path) {
     const res = await fetch(path);
@@ -48,12 +50,15 @@
     loopState.textContent = loopPaused ? 'loop: paused' : 'loop: running';
     loopState.className = `badge ${loopPaused ? 'badge-error' : 'badge-ok'}`;
     pauseResumeBtn.textContent = loopPaused ? 'Resume' : 'Pause';
+    overlayBtn.textContent = overlayOn === null ? 'Overlay: …' : `Overlay: ${overlayOn ? 'on' : 'off'}`;
+    overlayBtn.classList.toggle('active', overlayOn === true);
   }
 
   async function pollLoopStatus() {
     try {
       const status = await api('/api/loop-status');
       loopPaused = !!status.paused;
+      if (typeof status.overlay === 'boolean') overlayOn = status.overlay;
       updateLoopBadge();
     } catch (err) {
       // leave the last known badge state on a transient poll failure
@@ -71,6 +76,25 @@
       window.alert(`Failed to toggle the loop: ${err.message}`);
     } finally {
       pauseResumeBtn.disabled = false;
+    }
+  });
+
+  overlayBtn.addEventListener('click', async () => {
+    if (overlayOn === null) return;
+    overlayBtn.disabled = true;
+    try {
+      const res = await fetch('/api/overlay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !overlayOn }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      overlayOn = !!(await res.json()).overlay;
+      updateLoopBadge();
+    } catch (err) {
+      window.alert(`Failed to switch the overlay: ${err.message}`);
+    } finally {
+      overlayBtn.disabled = false;
     }
   });
 

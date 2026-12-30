@@ -107,23 +107,18 @@ dashboard:
   port: 8770
 
 vision:
-  # draw floor-distance lines, a "rotate by" scale and a camera caption into
-  # every frame the model sees (see rnk_agent/vision.py)
+  # show the model frames with the distance overlay (floor lines, "rotate
+  # by" scale, straight-ahead line, caption), drawn by the rnk-rpi from its
+  # camera model (rnk-rpi app/camera/overlay.py). This is the starting
+  # state: the dashboard's Overlay button switches it while running, and
+  # the prompt's mark instructions follow it.
   annotate_frames: true
-  # also keep the unannotated frame next to the annotated one in log_dir
-  keep_raw_frames: true
-  # camera model for 640x480 frames, fitted to the 2026-12-29 field
-  # measurements (field_notes/2026-12-29-exploration); re-fit with
-  # tools/fit_camera_model.py after any camera or mount change
-  f_px: 418.0
-  height_cm: 18.8
-  edge_offset_cm: 7.5
-  tilt_level: -0.507
-  tilt_deg_per_unit: 56.0
-  pan_deg_per_unit: 180.0
-  # image column of straight-ahead at pan 0: 320 = centre, since the
-  # rnk-rpi corrects the camera mount's ~9.6 deg turn (CAMERA_PAN_ZERO)
-  axis_x: 320.0
+  # also save the plain frame next to the overlaid one in log_dir (costs a
+  # second snapshot per step)
+  keep_raw_frames: false
+  look_floor_tilt: -0.85
+  look_ahead_tilt: -0.507   # level
   # pan positions for the scan action (agent convention, + = right); with
   # the ~88 deg view, 5 positions 72 deg apart cover all around
   scan_pans: [-0.8, -0.4, 0.0, 0.4, 0.8]
+  scan_tilt: -0.5

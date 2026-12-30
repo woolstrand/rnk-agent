@@ -46,6 +46,22 @@ Status sample response:
 
 Server IP for now is 192.168.1.20. It should be stored in config.
 
+## Distance overlay on frames
+
+The model's frames carry distance and direction marks (floor lines at
+25/50/100/200 cm, a "rotate by" scale, the straight-ahead line, a caption),
+drawn by the rnk-rpi from its camera model (`GET /rnk/camera/snapshot?
+overlay=true`; see the rnk-rpi README, "Distance overlay"). The same marks
+show in the web control panel and in test-run snapshots.
+
+- `vision.annotate_frames` in `config.yaml`: overlay on at start.
+- Dashboard: the **Overlay** button switches it while the loop runs (from
+  the next step). The prompt's instructions follow it: with the overlay
+  off the model gets plain-picture rules of thumb instead of "read the
+  yellow lines".
+- Re-fit the camera model with `tools/fit_camera_model.py`; it prints the
+  rnk-rpi constants to paste into `app/camera/constants.py`.
+
 ## Voice output (text -> speech -> robot speaker)
 
 The `say` action synthesizes speech on the Mac (`rnk_agent.tts`, macOS

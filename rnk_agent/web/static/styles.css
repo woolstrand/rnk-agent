@@ -249,3 +249,5 @@ pre {
   .layout { flex-direction: column; height: auto; }
   .step-list-panel { width: auto; max-height: 240px; }
 }
+
+#overlayBtn.active { border-color: var(--accent); color: var(--accent); }

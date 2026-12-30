@@ -18,7 +18,7 @@ from rnk_agent.mic_input import MicrophoneInputChannel
 from rnk_agent.notes import NoteError, ObservationsNotebook, TodoList
 from rnk_agent.platform_client import PlatformClient, PlatformError
 from rnk_agent.speech_pipeline import SpeechPipeline
-from rnk_agent.vision import CameraModel, annotate, model_from_config, panorama
+from rnk_agent.vision import panorama, select_overlay_text
 from rnk_agent.web.server import run_dashboard
 
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -105,12 +105,19 @@ def parse_action(raw_text: str) -> tuple[str, dict[str, Any]]:
 
 @dataclass
 class ActionContext:
-    """What actions beyond the platform/notes need: the camera model and
-    vision settings (look/scan), and images to attach to the next step."""
+    """What actions beyond the platform/notes need: vision settings
+    (look/scan), the runtime controls (is the overlay on?), and images to
+    attach to the next step."""
 
     vision: VisionConfig = field(default_factory=VisionConfig)
-    camera_model: CameraModel = field(default_factory=CameraModel)
+    control: LoopControl | None = None
     attached_images: list[tuple[str, bytes]] = field(default_factory=list)
+
+    @property
+    def overlay(self) -> bool:
+        if self.control is not None:
+            return self.control.overlay
+        return self.vision.annotate_frames
 
 
 # Heading changes below this after a straight move aren't worth mentioning.
@@ -165,22 +172,26 @@ def _scan(platform: PlatformClient, ctx: ActionContext) -> dict[str, Any]:
     step; the camera returns to where it was."""
     before = platform.camera_status()
     tilt = ctx.vision.scan_tilt
-    tiles: list[tuple[bytes, float, float]] = []
+    overlay = ctx.overlay
+    tiles: list[tuple[bytes, float]] = []
     for pan in sorted(ctx.vision.scan_pans):
         status = _look(platform, pan, tilt)["settled_at"]
         time.sleep(0.3)  # let the image catch up with the reported position
         actual_pan = status.get("pan") if isinstance(status.get("pan"), (int, float)) else pan
-        actual_tilt = status.get("tilt") if isinstance(status.get("tilt"), (int, float)) else tilt
-        tiles.append((platform.camera_snapshot(), float(actual_pan), float(actual_tilt)))
+        tiles.append((platform.camera_snapshot(overlay=overlay), float(actual_pan)))
     if isinstance(before.get("pan"), (int, float)) and isinstance(before.get("tilt"), (int, float)):
         _look(platform, float(before["pan"]), float(before["tilt"]))
-    image = panorama(tiles, ctx.camera_model)
-    ctx.attached_images.append((
+    image = panorama(tiles)
+    description = (
         f"Panorama from your scan action: {len(tiles)} views, left to right, from behind-left "
-        "through ahead to behind-right. The numbers along the top of each view are the "
-        "rotate value that would turn you to face that direction.",
-        image,
-    ))
+        "through ahead to behind-right."
+    )
+    if overlay:
+        description += (" The numbers along the top of each view are the rotate value that "
+                        "would turn you to face that direction.")
+    else:
+        description += " Each view is labelled with its direction."
+    ctx.attached_images.append((description, image))
     return {"status": "ok", "views": len(tiles),
             "note": "the panorama is attached to your next step, after the current frame"}
 
@@ -205,9 +216,9 @@ def execute_action(
         status = platform.wait_until_idle(command_id)
         return _motion_result("rotate", deg, platform.motion_report(status, command_id))
     if action == "look_floor":
-        return _look(platform, 0.0, -0.85)
+        return _look(platform, 0.0, ctx.vision.look_floor_tilt)
     if action == "look_ahead":
-        return _look(platform, 0.0, ctx.camera_model.tilt_level)
+        return _look(platform, 0.0, ctx.vision.look_ahead_tilt)
     if action == "scan":
         return _scan(platform, ctx)
     if action == "ptz_absolute":
@@ -331,13 +342,12 @@ def load_section_templates(loop_config: LoopConfig) -> SectionTemplates:
     )
 
 
-def _render_camera_status(status: dict[str, Any] | None, model: CameraModel | None = None) -> str:
+def _render_camera_status(status: dict[str, Any] | None, caption: str | None = None) -> str:
     if status is None:
         return "unknown - could not reach the platform to query it this step."
     text = f"pan={status.get('pan')}, tilt={status.get('tilt')}"
-    pan, tilt = status.get("pan"), status.get("tilt")
-    if model is not None and isinstance(pan, (int, float)) and isinstance(tilt, (int, float)):
-        text += f" ({model.describe_view(float(pan), float(tilt))})"
+    if caption:
+        text += f" ({caption})"
     return text
 
 
@@ -366,7 +376,8 @@ def _build_system_prompt(
     current_time: str,
     previous_step_time: str | None,
     pose: dict[str, Any] | None = None,
-    camera_model: CameraModel | None = None,
+    camera_caption: str | None = None,
+    overlay: bool = True,
 ) -> str:
     todo_items = todo.render_items()
     todo_section = "" if not todo_items else sections.todo.replace("%%TODO_ITEMS%%", todo_items)
@@ -377,7 +388,7 @@ def _build_system_prompt(
     )
 
     camera_section = sections.camera.replace(
-        "%%CAMERA_STATUS%%", _render_camera_status(camera_status, camera_model)
+        "%%CAMERA_STATUS%%", _render_camera_status(camera_status, camera_caption)
     )
     pose_text = _render_pose(pose)
     pose_section = "" if not pose_text else sections.pose.replace("%%POSE%%", pose_text)
@@ -387,7 +398,7 @@ def _build_system_prompt(
     )
 
     prompt = base_prompt
-    prompt = prompt.replace("%%BODY%%", sections.body.strip())
+    prompt = prompt.replace("%%BODY%%", select_overlay_text(sections.body, overlay).strip())
     prompt = prompt.replace("%%CAMERA%%", camera_section.strip())
     prompt = prompt.replace("%%POSE%%", pose_section.strip())
     prompt = prompt.replace("%%TIME%%", time_section.strip())
@@ -413,38 +424,57 @@ def _safe_camera_status(platform: PlatformClient) -> dict[str, Any] | None:
         return None
 
 
+@dataclass
+class Capture:
+    """One step's view: the frame the model sees and what it was taken with."""
+
+    frame: bytes | None = None
+    path: str | None = None  # relative to log_dir
+    camera_status: dict[str, Any] | None = None
+    caption: str | None = None  # where the camera points, from the rnk-rpi
+    overlay: bool = False  # frame carries the distance overlay
+
+
+def _safe_caption(platform: PlatformClient) -> str | None:
+    try:
+        return platform.camera_overlay().get("caption")
+    except PlatformError as exc:
+        print(f"[camera overlay error] {exc}")
+        return None
+
+
 def _capture(
     platform: PlatformClient,
     vision: VisionConfig,
-    camera_model: CameraModel,
+    overlay: bool,
     frames_dir: Path,
     iteration: int,
     ts: str,
-) -> tuple[bytes | None, str | None, dict[str, Any] | None]:
-    """Camera status + snapshot, annotated for the model (see
-    rnk_agent.vision) and saved. Returns (frame the model sees, its path
-    relative to log_dir, camera status)."""
+) -> Capture:
+    """Camera status + snapshot (with the rnk-rpi's distance overlay when
+    ``overlay``), saved to frames_dir."""
     camera_status = _safe_camera_status(platform)
-    raw = _safe_snapshot(platform)
-    if raw is None:
-        return None, None, camera_status
-    frame = raw
-    if vision.annotate_frames and camera_status is not None:
-        pan, tilt = camera_status.get("pan"), camera_status.get("tilt")
-        if isinstance(pan, (int, float)) and isinstance(tilt, (int, float)):
-            frame = annotate(raw, float(pan), float(tilt), camera_model)
+    caption = _safe_caption(platform) if camera_status is not None else None
+    frame = _safe_snapshot(platform, overlay)
+    if frame is None:
+        return Capture(camera_status=camera_status, caption=caption)
+    drawn = overlay and platform.last_snapshot_overlay == "drawn"
+    if overlay and not drawn:
+        print("[camera] overlay unavailable this step - the model gets a plain frame")
     path = _save_frame(frames_dir, iteration, ts, frame)
-    if vision.keep_raw_frames and frame is not raw:
-        (frames_dir / f"{iteration:05d}_{ts}_raw.jpg").write_bytes(raw)
-    return frame, path, camera_status
+    if drawn and vision.keep_raw_frames:
+        raw = _safe_snapshot(platform, False)
+        if raw is not None:
+            (frames_dir / f"{iteration:05d}_{ts}_raw.jpg").write_bytes(raw)
+    return Capture(frame, path, camera_status, caption, drawn)
 
 
-def _safe_snapshot(platform: PlatformClient) -> bytes | None:
+def _safe_snapshot(platform: PlatformClient, overlay: bool = False) -> bytes | None:
     """Camera snapshots can fail independently of the rest of the platform
     (camera unreachable, ONVIF hiccup, ...) - never let that crash the loop,
     just report vision as unavailable for this step (see llm_client._frame_content_part)."""
     try:
-        return platform.camera_snapshot()
+        return platform.camera_snapshot(overlay=overlay)
     except PlatformError as exc:
         print(f"[camera error] {exc}")
         return None
@@ -500,8 +530,8 @@ def _write_step_record(steps_dir: Path, iteration: int, ts: str, record: dict[st
 def run_loop(config: AppConfig) -> None:
     platform = PlatformClient(config.platform, config.tts)
     llm = LLMClient(config.llm)
-    camera_model = model_from_config(config.vision)
-    action_ctx = ActionContext(vision=config.vision, camera_model=camera_model)
+    control = LoopControl(overlay=config.vision.annotate_frames)
+    action_ctx = ActionContext(vision=config.vision, control=control)
     try:
         platform.reset_pose()  # odometry "since start" = since the agent started
     except PlatformError as exc:
@@ -527,7 +557,6 @@ def run_loop(config: AppConfig) -> None:
     )
     speech_pipeline.start()
 
-    control = LoopControl()
     if config.dashboard.enabled:
         threading.Thread(
             target=run_dashboard,
@@ -550,9 +579,8 @@ def run_loop(config: AppConfig) -> None:
         control.pause()
 
     initial_ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    previous_frame, previous_frame_path, _ = _capture(
-        platform, config.vision, camera_model, frames_dir, 0, initial_ts
-    )
+    first = _capture(platform, config.vision, control.overlay, frames_dir, 0, initial_ts)
+    previous_frame, previous_frame_path = first.frame, first.path
     attached_images: list[tuple[str, bytes]] = []
     last_action: dict[str, Any] | None = None
     last_result = ""
@@ -588,9 +616,9 @@ def run_loop(config: AppConfig) -> None:
         now = datetime.now(timezone.utc)
         ts = now.strftime("%Y%m%dT%H%M%S%fZ")
         current_time = now.isoformat(timespec="seconds")
-        current_frame, current_frame_path, camera_status = _capture(
-            platform, config.vision, camera_model, frames_dir, iteration, ts
-        )
+        capture = _capture(platform, config.vision, control.overlay, frames_dir, iteration, ts)
+        current_frame, current_frame_path = capture.frame, capture.path
+        camera_status = capture.camera_status
         step_prev_frame_path = previous_frame_path  # this iteration's "previous", before any update below
 
         try:
@@ -607,7 +635,8 @@ def run_loop(config: AppConfig) -> None:
         )
         system_prompt = _build_system_prompt(
             base_system_prompt, section_templates, todo, notebook, camera_status, current_time,
-            previous_step_time, pose=pose, camera_model=camera_model,
+            previous_step_time, pose=pose, camera_caption=capture.caption,
+            overlay=capture.overlay,
         )
         # snapshot todo/observations as fed into this step's prompt, before this step's own actions run
         todo_snapshot = todo.items()

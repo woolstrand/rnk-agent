@@ -70,7 +70,17 @@ def create_app(log_dir: Path, control: LoopControl | None = None) -> Flask:
 
     @app.get("/api/loop-status")
     def loop_status():
-        return jsonify({"paused": control.paused})
+        return jsonify({"paused": control.paused, "overlay": control.overlay})
+
+    @app.post("/api/overlay")
+    def set_overlay():
+        """Switch the distance overlay on the model's frames (from the next
+        step on; the prompt's mark instructions follow it)."""
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload.get("enabled"), bool):
+            abort(400, description='must POST {"enabled": true|false}')
+        control.set_overlay(payload["enabled"])
+        return jsonify({"overlay": control.overlay})
 
     @app.post("/api/loop/pause")
     def loop_pause():

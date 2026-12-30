@@ -1,5 +1,6 @@
 ## Your body and senses (measured on this robot)
 
+[[overlay]]
 ### Marks drawn on your camera pictures
 Every picture you get has measuring marks drawn on it. They are not part
 of the room:
@@ -13,6 +14,7 @@ of the room:
   floor between two lines tells how far it is. They only work for the
   object's base on the floor, not for its top.
 - The caption at the bottom says where the camera is pointing.
+[[/overlay]]
 
 ### Telling whether you moved
 - Your camera sits low (about 20 cm above the floor) and sees a wide view
@@ -27,10 +29,11 @@ of the room:
 - Your position section shows where you are relative to your start; it
   changes after every move.
 - To see your own motion clearly, look at things that are close (under 1 m)
-  or at the floor in front of you (look_floor): objects cross the yellow
-  distance lines as you drive.
+  or at the floor in front of you (look_floor): [[overlay]]objects cross the
+  yellow distance lines as you drive.[[/overlay]][[no-overlay]]things on the
+  floor slide down toward the bottom edge as you drive.[[/no-overlay]]
 - Rotation is very visible: every 10 degrees shifts the whole picture
-  sideways by one tick of the scale at the top.
+  sideways by [[overlay]]one tick of the scale at the top.[[/overlay]][[no-overlay]]about a ninth of its width.[[/no-overlay]]
 - Rarely, wheels turn without you moving (pushing something heavy,
   slippery floor). Suspect this only if the result says completed AND the
   floor right in front of you did not change at all.
@@ -49,23 +52,41 @@ of the room:
   is sharp before trusting it; if it is blurred, look again.
 
 ### Judging distance
+[[overlay]]
 - Up to about 2 m: use the yellow lines (best at look_floor for the first
   meter, look_ahead beyond).
+[[/overlay]]
+[[no-overlay]]
+- Use where an object's base touches the floor, measured from the bottom
+  of the picture:
+  - look_floor: bottom edge about 10 cm in front of you, one third up
+    25 cm, halfway up 50 cm, two thirds up 1 m.
+  - look_ahead: bottom edge about 25 cm, one fifth up 50 cm, one third up
+    1 m, just below the middle 2 m.
+[[/no-overlay]]
 - An object whose base touches your own front edge is touching you.
 - Beyond 2 m the floor lines crowd together. Compare the object's SIZE
   before and after a move instead: it grows about 20% for every 50 cm when
   it is 2-3 m away.
 
 ### Aiming and moving
+[[overlay]]
 - To turn toward something, read its rotate value from the scale at the
   top of the picture. If the camera is panned, the scale already accounts
   for it.
+[[/overlay]]
+[[no-overlay]]
+- To turn toward something: the picture is about 90 degrees wide, so with
+  the camera at pan 0, rotate = 90 x (x - 0.5), where x is the object's
+  position across the picture from 0 (left edge) to 1 (right edge). If the
+  camera is panned, add pan x 180 degrees.
+[[/no-overlay]]
 - Rotations are accurate to a few degrees.
 - Straight moves can drift a few degrees; the move result tells you how
   much ("drift"). After a move of 30 cm or more, re-aim from the new
   picture instead of assuming your heading held.
 - Before driving forward, look at the floor ahead. If an object's base is
-  within the 25 cm line, do not drive into it.
+  [[overlay]]within the 25 cm line[[/overlay]][[no-overlay]]in the bottom third of the look_floor picture (closer than 25 cm)[[/no-overlay]], do not drive into it.
 - If a move result contains a "warning" about possible contact, you
   probably bumped or pushed something: look at the floor in front of you
   before moving on.

@@ -143,19 +143,35 @@ class DashboardConfig:
 
 @dataclass
 class VisionConfig:
-    """Frame annotation and the camera model behind it, see rnk_agent.vision."""
+    """How the model sees: the distance overlay (drawn by the rnk-rpi, see
+    its GET /rnk/camera/snapshot?overlay=true) and the look/scan actions."""
 
+    # start with the overlay on; the dashboard can switch it at runtime
     annotate_frames: bool = True
-    keep_raw_frames: bool = True
-    f_px: float = 418.0
-    height_cm: float = 18.8
-    edge_offset_cm: float = 7.5
-    tilt_level: float = -0.507
-    tilt_deg_per_unit: float = 56.0
-    pan_deg_per_unit: float = 180.0
-    axis_x: float = 320.0  # see vision.CameraModel.axis_x
+    # also save the plain frame next to the overlaid one (costs a second
+    # snapshot per step, ~1 s on the Pi)
+    keep_raw_frames: bool = False
+    look_floor_tilt: float = -0.85
+    look_ahead_tilt: float = -0.507  # level
     scan_pans: list[float] = field(default_factory=lambda: [-0.8, -0.4, 0.0, 0.4, 0.8])
     scan_tilt: float = -0.5
+
+
+#: VisionConfig keys from before the camera model moved to the rnk-rpi
+#: (app/camera/overlay.py); ignored with a note so old config.yaml files load.
+_RETIRED_VISION_KEYS = {"f_px", "height_cm", "edge_offset_cm", "tilt_level",
+                        "tilt_deg_per_unit", "pan_deg_per_unit", "axis_x"}
+
+
+def _vision_config(raw: dict) -> VisionConfig:
+    raw = dict(raw or {})
+    retired = sorted(k for k in raw if k in _RETIRED_VISION_KEYS)
+    if retired:
+        print(f"[config] vision: ignoring {', '.join(retired)} - the camera model now lives "
+              "in the rnk-rpi (app/camera/constants.py, OVERLAY_*)")
+        for key in retired:
+            raw.pop(key)
+    return VisionConfig(**raw)
 
 
 @dataclass
@@ -193,5 +209,5 @@ def load_config(path: Path | None = None) -> AppConfig:
         vad=VADConfig(**raw.get("vad", {})),
         stt=STTConfig(**raw.get("stt", {})),
         dashboard=DashboardConfig(**raw.get("dashboard", {})),
-        vision=VisionConfig(**raw.get("vision", {})),
+        vision=_vision_config(raw.get("vision", {})),
     )
