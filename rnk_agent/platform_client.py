@@ -55,11 +55,21 @@ class PlatformClient:
 
     # -- motion ----------------------------------------------------------
 
-    def move(self, cm: float) -> dict[str, Any]:
-        return self._request("POST", "/rnk/schedule", json={"move": cm})
+    def move(self, cm: float, speed: float | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"move": cm}
+        if speed is not None:
+            body["speed"] = speed
+        return self._request("POST", "/rnk/schedule", json=body)
 
-    def rotate(self, deg: float) -> dict[str, Any]:
-        return self._request("POST", "/rnk/schedule", json={"rotate": deg})
+    def rotate(self, deg: float, speed: float | None = None) -> dict[str, Any]:
+        body: dict[str, Any] = {"rotate": deg}
+        if speed is not None:
+            body["speed"] = speed
+        return self._request("POST", "/rnk/schedule", json=body)
+
+    def stop(self) -> dict[str, Any]:
+        """Stop the current motion and clear the queue."""
+        return self._request("POST", "/rnk/stop")
 
     def schedule_status(self) -> dict[str, Any]:
         return self._request("GET", "/rnk/schedule")
@@ -211,12 +221,18 @@ class PlatformClient:
         self.last_snapshot_overlay = resp.headers.get("X-Overlay") if overlay else None
         return resp.content
 
-    def camera_overlay(self) -> dict[str, Any]:
-        """Overlay marks for the camera's current position (GET
-        /rnk/camera/overlay); ``caption`` describes where it points.
-        Directions in it are body-relative words/rotate degrees, so they
-        need no pan sign conversion."""
-        return self._request("GET", "/rnk/camera/overlay")
+    def camera_overlay(self, pan: float | None = None, tilt: float | None = None,
+                       lines: list[float] | None = None) -> dict[str, Any]:
+        """Overlay marks (GET /rnk/camera/overlay) for the camera's current
+        position, or for ``pan``/``tilt`` (agent convention, converted here).
+        ``lines`` replaces the floor lines' distances. Directions in the
+        result are body-relative words/rotate degrees: no sign conversion."""
+        params: dict[str, Any] = {}
+        if pan is not None and tilt is not None:
+            params["pan"], params["tilt"] = -pan, tilt
+        if lines:
+            params["lines"] = ",".join(f"{d:g}" for d in lines)
+        return self._request("GET", "/rnk/camera/overlay", params=params or None)
 
     # -- speech ------------------------------------------------------------
 
