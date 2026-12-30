@@ -99,6 +99,7 @@ class Hunt:
     def __init__(self, platform: PlatformClient, registry: Registry, config: HuntConfig):
         self.p, self.reg, self.cfg = platform, registry, config
         self.voice = Announcer(platform)
+        self.lines = phrases.PhraseBook()
         self.frames = FrameReader(config.stream_url)
         self.geom: ViewGeometry | None = None
         self.score = 0
@@ -180,7 +181,7 @@ class Hunt:
             self.reg.update(target, sig)
             target.sightings += 1
             if now - target.last_announced > self.cfg.reannounce_s:
-                self.voice.say(phrases.spotted(target.codename), chance=0.85)
+                self.voice.say(self.lines.spotted(target.codename), chance=0.85)
                 target.last_announced = now
             target.last_seen = now
             return target
@@ -194,7 +195,7 @@ class Hunt:
             target = self.reg.add(mean / mean.sum())
             target.last_seen = target.last_announced = now
             print(f"  NEW TARGET {target.codename}: {target.description}")
-            self.voice.say(phrases.new_target(target.description, target.codename), important=True)
+            self.voice.say(self.lines.new_target(target.description, target.codename), important=True)
             return target
         return None
 
@@ -234,7 +235,7 @@ class Hunt:
             return
         if self._obstructed(frame):
             print("camera blocked: backing off")
-            self.voice.say(random.choice(phrases.BLOCKED), important=True)
+            self.voice.say(self.lines.line(phrases.BLOCKED), important=True)
             self._motion("move", -cfg.reverse_cm)
             return
 
@@ -243,7 +244,7 @@ class Hunt:
             self._misses += 1
             if self._misses >= 2:
                 self._misses = 0
-                self.voice.say(random.choice(phrases.SEARCH), chance=0.25)
+                self.voice.say(self.lines.line(phrases.SEARCH if random.random() < 0.7 else phrases.CHATTER), chance=0.3)
                 self._save(frame, None, "search")
                 self._motion("rotate", cfg.search_step_deg * self._search_dir)
             return
@@ -264,22 +265,24 @@ class Hunt:
             self._motion("rotate", turn)
         if lunge is None:
             return
-        if random.random() < 0.25:
-            self.voice.say(random.choice(phrases.CHASE), chance=1.0)
+        if random.random() < 0.3:
+            self.voice.say(self.lines.line(phrases.CHASE))
         out = self._motion("move", lunge)
         if is_touch(out, dist, cfg):
             self.score += 1
             if target:
                 target.touches += 1
             print(f"  TOUCH {name}! score {self.score}")
-            self.voice.say(phrases.touch(target.codename if target else None, self.score), important=True)
+            self.voice.say(self.lines.touch(target.codename if target else None, self.score), important=True)
             self._motion("move", -cfg.reverse_cm)  # jump back for the next round
         elif out.stalled:
             self._motion("move", -cfg.reverse_cm)
+        elif dist <= cfg.close_cm + 20:
+            self.voice.say(self.lines.line(phrases.MISS), chance=0.5)
 
     def run(self) -> None:
         self.setup()
-        self.voice.say(random.choice(phrases.INTRO), important=True)
+        self.voice.say(self.lines.line(phrases.INTRO), important=True)
         end = time.time() + self.cfg.duration_s
         try:
             while time.time() < end:
@@ -292,7 +295,7 @@ class Hunt:
                     self.p.stop()
                 except PlatformError:
                     pass
-            self.voice.say(phrases.outro(self.score), important=True)
+            self.voice.say(self.lines.outro(self.score), important=True)
             self.voice.drain()
             self.frames.stop()
             self.voice.stop()
