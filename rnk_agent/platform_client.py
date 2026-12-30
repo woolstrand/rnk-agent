@@ -55,16 +55,21 @@ class PlatformClient:
 
     # -- motion ----------------------------------------------------------
 
-    def move(self, cm: float, speed: float | None = None) -> dict[str, Any]:
+    def move(self, cm: float, speed: float | None = None, profile: str | None = None) -> dict[str, Any]:
+        """``profile``: "precise" (platform default) or "sport" (games)."""
         body: dict[str, Any] = {"move": cm}
         if speed is not None:
             body["speed"] = speed
+        if profile:
+            body["profile"] = profile
         return self._request("POST", "/rnk/schedule", json=body)
 
-    def rotate(self, deg: float, speed: float | None = None) -> dict[str, Any]:
+    def rotate(self, deg: float, speed: float | None = None, profile: str | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"rotate": deg}
         if speed is not None:
             body["speed"] = speed
+        if profile:
+            body["profile"] = profile
         return self._request("POST", "/rnk/schedule", json=body)
 
     def stop(self) -> dict[str, Any]:

@@ -64,13 +64,14 @@ show in the web control panel and in test-run snapshots.
 
 ## Hunt game (`tools/hunt.py`)
 
-A sci-fi chase game for kids that runs without the LLM: the robot finds
-people in the live camera stream and chases them, fast.
+A sci-fi chase game for kids. The script is the robot's reflexes: it finds
+people in the live camera stream and chases them, fast and silently. A
+supervisor (Claude) watches it, does all the talking and steers it.
 
 ```bash
 # the rnk-server control panel must be running (its go2rtc serves the stream)
-.venv/bin/python tools/hunt.py --minutes 5        # Ctrl-C ends it early
-.venv/bin/python tools/hunt.py --dry-run --save-frames /tmp/hunt   # see/talk, no driving
+.venv/bin/python -u tools/hunt.py --minutes 5      # Ctrl-C ends it early
+.venv/bin/python -u tools/hunt.py --dry-run        # see, don't drive
 ```
 
 - Frames: the camera's RTSP stream via go2rtc (`rtsp://localhost:8554/cam1`),
@@ -79,19 +80,32 @@ people in the live camera stream and chases them, fast.
 - Distance (feet row) and direction (column) come from the rnk-rpi's overlay
   geometry (`GET /rnk/camera/overlay?lines=...`), so it uses the same camera
   model as every overlay. The camera stays at pan 0, tilt -0.55.
-- Chasing the nearest person: within 15 deg it lunges at once; within 70 deg
-  it turns and lunges in one go (no fresh frame in between); beyond that it
-  only turns. Lunges are 20-120 cm at full speed and aim 10 cm short of the
-  feet.
+- Chasing (preferred player if visible, else the nearest): within 15 deg
+  lunge at once; within 70 deg turn and lunge in one go (no fresh frame in
+  between); beyond that only turn. Lunges are 20-120 cm with the rnk-rpi's
+  "sport" motion profile at full speed, aiming 10 cm short of the feet.
 - Touch = a lunge at someone within 55 cm that really moved (8+ cm) before
-  the wheels felt contact or stalled. Then it backs off 25 cm.
+  the wheels felt contact or stalled, and the player then moves (if the
+  "player" stays put after the bump it is an obstacle: its colours are
+  ignored for 30 s and the robot turns away). Same player: one touch per
+  6 s at most.
 - Camera blocked (dark/flat frame): back off 25 cm first.
-- Players are told apart by clothing colours (`rnk_agent/hunt/appearance.py`)
-  and get codenames, kept in `state/hunt_targets.json` between games; a new
-  player is announced after 3 consistent sightings.
-- Speech (Russian, `rnk_agent/hunt/phrases.py`) runs in a background thread
-  and never holds the robot. Touches and new players are always announced;
-  routine lines are random, at most one per 8 s, and dropped when stale.
+- Players are told apart by clothing colours (`rnk_agent/hunt/appearance.py`).
+  Known players are kept in `state/hunt/players.json`; a new one gets an id
+  (P1, P2, ...) after 3 consistent sightings, for the supervisor to name.
+
+Supervisor interface (`state/hunt/`, see `rnk_agent/hunt/controller.py`):
+
+- `events.jsonl`: one JSON object per event, flushed at once: `start`,
+  `chase`, `search`, `new_player`, `touch`, `touch_ignored`, `miss`,
+  `obstacle`, `blocked`, `stall`, `motion_error`, `control`, `renamed`, `end`.
+- `status.json`: score, current chase, counters, players; every cycle.
+- `latest.jpg`: the last decision frame with the chosen box.
+- `control.json`: re-read when it changes: `paused`, `stop`, `speed`,
+  `max_lunge_cm`, `prefer` (codename), `ignore` (codenames), `rename`
+  (`{"P1": "Комета"}`).
+- Speech: the supervisor speaks with `tools/say.py` in its own process, so
+  talking never holds up a motion.
 
 Field notes (2026-12-30, first games):
 
@@ -104,6 +118,10 @@ Field notes (2026-12-30, first games):
   confused; the kids (red plaid vs grey-green) are told apart reliably.
 - Starting among dining chairs costs a lot of search turning: start the
   game in open floor.
+- The detector took a chair for a player; the robot rammed it again and
+  again and scored each bump. Hence the stillness check after a bump.
+- Scripted phrases (a few per event) repeated constantly; speech moved to
+  the supervisor, who reacts to what actually happens.
 
 ## Voice output (text -> speech -> robot speaker)
 
