@@ -160,8 +160,8 @@ class Hunt:
 
     # -- supervisor interface ------------------------------------------------
 
-    def event(self, kind: str, **data) -> None:
-        record = {"t": round(time.time(), 2), "event": kind, **data}
+    def event(self, name: str, /, **data) -> None:
+        record = {"t": round(time.time(), 2), "event": name, **data}
         self._events.write(json.dumps(record, ensure_ascii=False) + "\n")
         print(json.dumps(record, ensure_ascii=False), flush=True)
 

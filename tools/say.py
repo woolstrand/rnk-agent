@@ -13,7 +13,9 @@ default output: the Bluetooth speaker when it is connected.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +32,9 @@ def main() -> int:
     parser.add_argument("--volume", type=float, default=1.0, help="gain, 0-4 (default 1.0)")
     parser.add_argument("--voice", help="override the macOS voice")
     parser.add_argument("--config", default=str(ROOT / "config.yaml"))
+    parser.add_argument(
+        "--log", help="append what was said to this JSONL file (tools/listen.py uses it to spot echo)"
+    )
     parser.add_argument("--check", action="store_true", help="only report the output device")
     args = parser.parse_args()
 
@@ -58,6 +63,9 @@ def main() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(f"{result.get('status')}: {result.get('bytes')} bytes")
+    if args.log:
+        with open(args.log, "a", encoding="utf-8") as log:
+            log.write(json.dumps({"t": round(time.time(), 1), "text": text}, ensure_ascii=False) + "\n")
     return 0
 
 
