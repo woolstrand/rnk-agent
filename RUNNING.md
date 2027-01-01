@@ -13,9 +13,9 @@ cp config.example.yaml config.yaml   # then edit platform.base_url etc.
 `config.example.yaml` on first run if you skip this step.)
 
 The first time speech input runs, `faster-whisper` downloads the
-configured model (`stt.model_size` in `config.yaml`, `"base"` by default)
+configured model (`stt.model_size` in `config.yaml`, `"large-v3-turbo"` by default, about 1.6 GB)
 from Hugging Face and caches it locally - this needs an internet
-connection once, and takes a moment.
+connection once, and takes a moment. The agent loads the model in the background at startup (about 40 s on an M1 Pro); speech heard meanwhile is queued.
 
 ## 2. Start LM Studio
 

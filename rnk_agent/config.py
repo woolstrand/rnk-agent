@@ -100,7 +100,7 @@ class STTConfig:
     """Local speech-to-text, see rnk_agent.stt."""
 
     engine: str = "faster-whisper"
-    model_size: str = "base"
+    model_size: str = "large-v3-turbo"
     # "ru", "en", ... or "" to auto-detect
     language: str = "ru"
     device: str = "cpu"

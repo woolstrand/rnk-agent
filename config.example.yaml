@@ -69,7 +69,7 @@ vad:
 
 stt:
   engine: "faster-whisper"
-  model_size: "base"
+  model_size: "large-v3-turbo"
   # "ru", "en", ... or "" to auto-detect
   language: "ru"
   device: "cpu"

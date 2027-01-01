@@ -55,6 +55,12 @@ class SpeechPipeline:
         return self._client.connected
 
     def _stt_loop(self) -> None:
+        # load the model before the first utterance arrives (large models
+        # take ~40 s); utterances heard meanwhile wait in the queue
+        try:
+            self._stt.warm_up()
+        except Exception as exc:  # noqa: BLE001 - transcribe() reports it again per utterance
+            print(f"[stt error] could not load the model up front: {exc}")
         while not self._stop_event.is_set():
             try:
                 audio = self._utterances.get(timeout=0.5)

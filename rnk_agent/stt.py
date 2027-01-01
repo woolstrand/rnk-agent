@@ -25,6 +25,10 @@ class SpeechToText(abc.ABC):
         Returns "" if no speech could be made out.
         """
 
+    def warm_up(self) -> None:
+        """Load whatever the engine needs up front, so the first utterance
+        isn't delayed by it. Default: nothing to load."""
+
 
 class WhisperSTT(SpeechToText):
     """faster-whisper (CTranslate2): runs entirely locally, no network calls.
@@ -57,6 +61,9 @@ class WhisperSTT(SpeechToText):
             )
             print("[stt] model loaded")
         return self._model
+
+    def warm_up(self) -> None:
+        self._model_instance()
 
     def transcribe(self, pcm: bytes, sample_rate: int) -> str:
         if not pcm:
