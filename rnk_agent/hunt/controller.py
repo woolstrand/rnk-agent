@@ -2,14 +2,15 @@
 
 Every cycle takes the newest live frame (taken after the last motion
 ended), finds people (Apple Vision), picks the nearest, and turns toward
-them and/or lunges at full speed ("sport" motion profile) to stop just
-short of their feet. A lunge that bumps a close player scores a touch.
+them and/or lunges at full speed ("sport" motion profile) to reach just
+past their feet. A lunge that bumps a close player scores a touch; one
+after which the player is still right in front scores a tag.
 
 The script is silent and only moves. A supervisor (Claude, or a person)
 watches and steers it through files in ``state_dir``:
 
   events.jsonl   one JSON object per event (flushed at once): start,
-                 detect, new_player, touch, obstacle, blocked, stall, ...
+                 detect, new_player, touch, tag, obstacle, blocked, stall, ...
   status.json    the current state, rewritten every cycle
   latest.jpg     the last decision frame, with the chosen box drawn
   control.json   read whenever it changes; keys (all optional):
@@ -63,14 +64,21 @@ class HuntConfig:
     # rotated on the spot, field test 2026-12-30.)
     aim_tolerance_deg: float = 15.0
     turn_and_lunge_deg: float = 70.0
-    stop_short_cm: float = 10.0  # aim lunges this far short of the feet
+    # Aim this far past the feet: the platform is soft and weak, so reaching
+    # a player is the point (the old "stop 10 cm short" rule is gone).
+    overshoot_cm: float = 10.0
     # Short moves never reached speed and stalled at the start in the
     # field test (counted as false touches): keep lunges long enough.
     min_lunge_cm: float = 20.0
     max_lunge_cm: float = 120.0
     close_cm: float = 55.0  # a bump counts as a touch if the target was this close
     touch_min_travel_cm: float = 8.0  # ... and the robot really moved before it
-    touch_cooldown_s: float = 6.0  # the same player can't be touched again sooner
+    touch_cooldown_s: float = 6.0  # the same player can't be touched/tagged again sooner
+    # Tag: after a lunge without a bump, the next settled frame still shows
+    # the chased player's feet this close and roughly ahead -> a point.
+    # Only registered players can be tagged (not "?" detections).
+    tag_cm: float = 25.0
+    tag_max_bearing_deg: float = 35.0
     # After a bump, a "player" that hasn't moved is an obstacle (a chair the
     # detector took for a person was rammed and scored again and again,
     # field test 2026-12-30): its colours are ignored for this long.
@@ -113,7 +121,7 @@ def plan(bearing: float, dist: float, cfg: HuntConfig) -> tuple[int, int | None]
         return round(bearing), None
     turn = round(bearing) if abs(bearing) > cfg.aim_tolerance_deg else 0
     reach = dist / max(math.cos(math.radians(bearing)), 0.5)  # edges are least reliable
-    lunge = min(cfg.max_lunge_cm, max(cfg.min_lunge_cm, reach - cfg.stop_short_cm))
+    lunge = min(cfg.max_lunge_cm, max(cfg.min_lunge_cm, reach + cfg.overshoot_cm))
     return turn, round(lunge)
 
 
@@ -123,6 +131,11 @@ def is_touch(out: MotionOutcome, dist: float, cfg: HuntConfig) -> bool:
     (contact suspected or the motion stalled on the way)."""
     return (dist <= cfg.close_cm and out.distance_cm >= cfg.touch_min_travel_cm
             and (out.contact or out.stalled))
+
+
+def is_tag(feet_cm: float | None, bearing: float, cfg: HuntConfig) -> bool:
+    """After a lunge, a player seen this close and roughly ahead was reached."""
+    return feet_cm is not None and feet_cm <= cfg.tag_cm and abs(bearing) <= cfg.tag_max_bearing_deg
 
 
 def iou(a: Box, b: Box) -> float:
@@ -152,8 +165,9 @@ class Hunt:
         self.ignore: set[str] = set()
         self.obstacles: list[Obstacle] = []
         self.last_touch: dict[str, float] = {}
-        self.counts = {"decisions": 0, "lunges": 0, "turns": 0, "touches": 0,
+        self.counts = {"decisions": 0, "lunges": 0, "turns": 0, "touches": 0, "tags": 0,
                        "obstacles": 0, "stalls": 0, "blocked": 0}
+        self._next_frame: np.ndarray | None = None  # settled frame already taken after a lunge
         self.current: dict = {}
         self._pending: list[np.ndarray] = []
         self._search_dir = 1
@@ -417,7 +431,9 @@ class Hunt:
         if self.paused:
             time.sleep(0.3)
             return
-        frame = self._fresh_frame()
+        frame, self._next_frame = self._next_frame, None
+        if frame is None:
+            frame = self._fresh_frame()
         if frame is None:
             return
         if self._obstructed(frame):
@@ -460,8 +476,7 @@ class Hunt:
         self.counts["lunges"] += 1
         out = self._motion("move", lunge)
         if not (out.contact or out.stalled):
-            if dist <= cfg.close_cm + 20:
-                self.event("miss", player=name, feet_cm=round(dist))
+            self._check_tag(target, name, dist)
             return
         if not is_touch(out, dist, cfg):
             self._motion("move", -cfg.reverse_cm)
@@ -475,16 +490,40 @@ class Hunt:
             self.event("obstacle", looked_like=name, ignored_for_s=cfg.obstacle_ttl_s)
             self._motion("rotate", cfg.obstacle_turn_deg * -self._search_dir)
             return
+        self._score("touch", target, name, travelled_cm=round(out.distance_cm))
+
+    def _score(self, kind: str, target, name: str, **extra) -> None:
         now = time.time()
-        if target is not None and now - self.last_touch.get(target.codename, 0) < cfg.touch_cooldown_s:
-            self.event("touch_ignored", player=name, reason="cooldown")
+        if target is not None and now - self.last_touch.get(target.codename, 0) < self.cfg.touch_cooldown_s:
+            self.event(f"{kind}_ignored", player=name, reason="cooldown")
             return
         if target is not None:
             self.last_touch[target.codename] = now
             target.touches += 1
         self.score += 1
-        self.counts["touches"] += 1
-        self.event("touch", player=name, score=self.score, travelled_cm=round(out.distance_cm))
+        self.counts["touches" if kind == "touch" else "tags"] += 1
+        self.event(kind, player=name, score=self.score, **extra)
+
+    def _check_tag(self, target, name: str, dist_before: float) -> None:
+        """After a lunge without a bump: is the chased player still right in
+        front (reached), or did they get away? The frame is kept for the
+        next decision, so this costs no extra wait."""
+        frame = self._fresh_frame()
+        self._next_frame = frame
+        if frame is None:
+            return
+        best = None  # (feet_cm, bearing) of the closest person matching the target
+        for box, sig in self._people(frame):
+            if target is None or sig is None or similarity(sig, target.signature) < 0.55:
+                continue
+            feet = self.geom.distance_cm(box.bottom)
+            bearing = self.geom.bearing_deg(box.cx)
+            if feet is not None and (best is None or feet < best[0]):
+                best = (feet, bearing)
+        if target is not None and best is not None and is_tag(best[0], best[1], self.cfg):
+            self._score("tag", target, name, feet_cm=round(best[0]))
+        elif dist_before <= self.cfg.close_cm + 20:
+            self.event("miss", player=name, feet_cm=round(dist_before))
 
     def run(self) -> None:
         self.setup()

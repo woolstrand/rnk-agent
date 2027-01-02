@@ -75,20 +75,29 @@ supervisor (Claude) watches it, does all the talking and steers it.
 ```
 
 - Frames: the camera's RTSP stream via go2rtc (`rtsp://localhost:8554/cam1`),
-  decoded by ffmpeg; people found with Apple Vision (macOS, ~10 ms/frame);
-  about one decision per second.
+  decoded by ffmpeg; people found with Apple Vision (macOS, ~10 ms/frame).
+- Decisions wait for a settled frame after each motion: the video reaches
+  the Mac ~1.4 s late and then needs ~2 s to sharpen after a big scene
+  change, so deciding sooner saw stale, smeared frames (the robot spun in
+  place and missed a player right in front, 2027-01-02). About one
+  decision per 2-3 s.
 - Distance (feet row) and direction (column) come from the rnk-rpi's overlay
   geometry (`GET /rnk/camera/overlay?lines=...`), so it uses the same camera
   model as every overlay. The camera stays at pan 0, tilt -0.55.
 - Chasing (preferred player if visible, else the nearest): within 15 deg
   lunge at once; within 70 deg turn and lunge in one go (no fresh frame in
   between); beyond that only turn. Lunges are 20-120 cm with the rnk-rpi's
-  "sport" motion profile at full speed, aiming 10 cm short of the feet.
+  "sport" motion profile at full speed, aiming 10 cm past the feet (the
+  platform is soft and weak; there is no stop-short rule).
 - Touch = a lunge at someone within 55 cm that really moved (8+ cm) before
   the wheels felt contact or stalled, and the player then moves (if the
   "player" stays put after the bump it is an obstacle: its colours are
-  ignored for 30 s and the robot turns away). Same player: one touch per
-  6 s at most.
+  ignored for 30 s and the robot turns away).
+- Tag = a lunge without a bump after which the next settled frame still
+  shows the chased player's feet within 25 cm, less than 35 deg off
+  centre. Only registered players can be tagged, not "?" detections. Kids
+  dodge faster than the video can show, so bumps alone almost never
+  scored (0 points in three games). Same player: one touch or tag per 6 s.
 - Camera blocked (dark/flat frame): back off 25 cm first.
 - Players are told apart by clothing colours (`rnk_agent/hunt/appearance.py`).
   Known players are kept in `state/hunt/players.json`; a new one gets an id
@@ -97,7 +106,7 @@ supervisor (Claude) watches it, does all the talking and steers it.
 Supervisor interface (`state/hunt/`, see `rnk_agent/hunt/controller.py`):
 
 - `events.jsonl`: one JSON object per event, flushed at once: `start`,
-  `chase`, `search`, `new_player`, `touch`, `touch_ignored`, `miss`,
+  `chase`, `search`, `new_player`, `touch`, `touch_ignored`, `tag`, `tag_ignored`, `miss`,
   `obstacle`, `blocked`, `stall`, `motion_error`, `control`, `renamed`, `end`.
 - `status.json`: score, current chase, counters, players; every cycle.
 - `latest.jpg`: the last decision frame with the chosen box.
