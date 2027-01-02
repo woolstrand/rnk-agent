@@ -12,10 +12,12 @@ cp config.example.yaml config.yaml   # then edit platform.base_url etc.
 (`config.yaml` is gitignored - `main.py` also auto-creates it from
 `config.example.yaml` on first run if you skip this step.)
 
-The first time speech input runs, `faster-whisper` downloads the
-configured model (`stt.model_size` in `config.yaml`, `"large-v3-turbo"` by default, about 1.6 GB)
-from Hugging Face and caches it locally - this needs an internet
-connection once, and takes a moment. The agent loads the model in the background at startup (a few seconds once cached); speech heard meanwhile is queued.
+The first time speech input runs, the configured Whisper model
+(`stt.engine` / `stt.model_size` in `config.yaml`: mlx-whisper with
+large-v3-turbo by default, about 1.6 GB) is downloaded from Hugging Face
+and cached - this needs an internet connection once. The agent loads it in
+the background at startup (a few seconds once cached). mlx-whisper needs
+Apple Silicon; elsewhere set `stt.engine: "faster-whisper"`.
 
 ## 2. Start LM Studio
 

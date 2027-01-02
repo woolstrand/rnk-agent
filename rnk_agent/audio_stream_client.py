@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 from typing import Callable
 
 from rnk_agent.config import AudioStreamConfig
@@ -63,14 +64,26 @@ class AudioStreamClient:
             sock.settimeout(1.0)
             bytes_received = 0
             first_chunk = True
+            last_data = time.monotonic()
             try:
                 while not self._stop_event.is_set():
                     try:
                         chunk = sock.recv(self._config.recv_bytes)
                     except socket.timeout:
+                        # a half-open connection (the Pi rebooted, or its
+                        # capture stalled) never errors out - only silence
+                        # tells, and the Pi streams continuously, so none
+                        # is expected
+                        if time.monotonic() - last_data > self._config.data_timeout_s:
+                            print(
+                                f"[audio] no data for {self._config.data_timeout_s:.0f}s, "
+                                "reconnecting"
+                            )
+                            break
                         continue
                     if not chunk:
                         break
+                    last_data = time.monotonic()
                     if first_chunk:
                         print("[audio] receiving audio data from the platform")
                         first_chunk = False

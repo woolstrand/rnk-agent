@@ -104,8 +104,9 @@ Supervisor interface (`state/hunt/`, see `rnk_agent/hunt/controller.py`):
 - `control.json`: re-read when it changes: `paused`, `stop`, `speed`,
   `max_lunge_cm`, `prefer` (codename), `ignore` (codenames), `rename`
   (`{"P1": "Комета"}`).
-- Speech: the supervisor speaks with `tools/say.py` in its own process, so
-  talking never holds up a motion.
+- Speech: the supervisor speaks with `tools/say.py --log state/hunt/said.jsonl`
+  in its own process, so talking never holds up a motion, and hears the
+  players through `tools/listen.py` (`heard.jsonl`).
 
 Field notes (2026-12-30, first games):
 
@@ -149,23 +150,40 @@ perceive/decide/act loop above:
 1. `rnk_agent.audio_stream_client.AudioStreamClient` connects to the Pi and
    reconnects automatically if the connection drops (connection status is
    printed, e.g. `[audio] connected to ...` / `[audio] could not connect...`).
-2. `rnk_agent.speech_segmenter.SpeechSegmenter` runs a VAD (`webrtcvad`)
-   over the incoming audio with a bounded pre-roll buffer: speech "starts"
-   once enough consecutive frames look like speech (keeping the pre-roll so
-   the utterance isn't clipped), and only "ends" after enough consecutive
-   silence — a short pause mid-sentence doesn't cut it short.
-3. Finalized utterances are transcribed locally by
-   `rnk_agent.stt.WhisperSTT` (faster-whisper; see `stt.model_size` /
-   `stt.language` in `config.yaml` — defaults to a multilingual model with
-   Russian).
-4. The resulting text is pushed into the same `MicrophoneInputChannel` used
+   The Pi streams continuously, so a connection that stays open but silent
+   for `audio_stream.data_timeout_s` (8 s) is treated as dead and reopened:
+   after a Pi reboot the old connection never errors out on its own.
+2. `rnk_agent.streaming_stt.StreamingTranscriber` (`stt.mode: streaming`)
+   transcribes continuously, without fixed chunks:
+   - about once a second (`stt.step_s`) Silero VAD checks the rolling
+     buffer; without speech Whisper isn't run at all, which is also what
+     stops it hallucinating ("Субтитры сделал ...") on noise;
+   - with speech, Whisper (`stt.engine: mlx-whisper`, large-v3-turbo on the
+     Apple Silicon GPU, ~0.6 s per decode) re-decodes the buffer with word
+     timestamps, and a word is final once two decodes in a row agree on it;
+   - the buffer is trimmed only behind finished text, so speech at a buffer
+     edge is never lost;
+   - a phrase is emitted when speech stops for `stt.end_silence_s` (0.8 s)
+     or a sentence ends, at most `stt.max_buffer_s` (15 s) in;
+   - segments Whisper itself rates as unlikely, and known phantom phrases,
+     are dropped.
+   Latency: about 2-3 s after the speaker stops.
+3. The resulting text is pushed into the same `MicrophoneInputChannel` used
    for typed stdin input, so it shows up to the model as something
    "overheard" on its next step exactly like typed lines do.
 
+Why not the older segmenter (`stt.mode: segmented`, `speech_segmenter.py`,
+webrtcvad + faster-whisper per utterance, still available): the room and
+the motors stay above its loudness threshold, so it never saw silence and
+phrases only closed at the 30 s cap.
+
 This whole pipeline (`rnk_agent.speech_pipeline.SpeechPipeline`) runs on
-background threads and is independent of `agent_loop`'s iteration cadence,
-so an utterance spanning multiple loop iterations is still captured and
-transcribed correctly — only finished utterances are ever emitted.
+background threads and is independent of `agent_loop`'s iteration cadence.
+`tools/listen.py` runs the same pipeline on its own and logs phrases to
+`state/hunt/heard.jsonl` for a supervisor; `tools/say.py --log` records
+what the robot said, so the listener can flag its own voice as `echo`.
+
+Tests (run on the Mac): `.venv/bin/python -m pytest tests`.
 
 STT/VAD engines are behind small interfaces (`SpeechToText` in `stt.py`,
 `AudioSource` on the rnk-rpi side) so they can be swapped out later without

@@ -1,5 +1,11 @@
-"""Wires the continuous audio feed, VAD-based utterance segmentation, and
-local STT into a background pipeline that is fully independent of the
+"""Wires the continuous audio feed and local STT into a background pipeline.
+
+stt.mode "streaming" (default): the feed goes straight into
+rnk_agent.streaming_stt.StreamingTranscriber, which decodes continuously and
+emits phrases itself.
+
+stt.mode "segmented" (older): VAD-based utterance segmentation then one STT
+call per utterance, described below. It is that is fully independent of the
 model/action loop's iteration cadence (see agent_loop.run_loop).
 
 Audio flows: AudioStreamClient (socket) -> SpeechSegmenter.feed() (per
@@ -18,6 +24,7 @@ from typing import Callable, Optional
 from rnk_agent.audio_stream_client import AudioStreamClient
 from rnk_agent.config import AudioStreamConfig, STTConfig, VADConfig
 from rnk_agent.speech_segmenter import SpeechSegmenter
+from rnk_agent.streaming_stt import StreamingTranscriber
 from rnk_agent.stt import STTError, SpeechToText, WhisperSTT
 
 
@@ -32,21 +39,33 @@ class SpeechPipeline:
     ):
         self._stream_config = stream_config
         self._on_transcript = on_transcript
-        self._stt = stt or WhisperSTT(stt_config)
+        self._stop_event = threading.Event()
+        self._streaming: Optional[StreamingTranscriber] = None
 
+        if stt_config.mode == "streaming" and stt is None:
+            self._streaming = StreamingTranscriber(stt_config, on_transcript)
+            self._client = AudioStreamClient(stream_config, on_chunk=self._streaming.feed)
+            return
+        if stt_config.mode not in ("streaming", "segmented"):
+            raise ValueError(f"unknown stt.mode {stt_config.mode!r} (streaming or segmented)")
+
+        self._stt = stt or WhisperSTT(stt_config)
         self._utterances: "queue.Queue[bytes]" = queue.Queue()
         self._segmenter = SpeechSegmenter(vad_config, stream_config, on_utterance=self._utterances.put)
         self._client = AudioStreamClient(stream_config, on_chunk=self._segmenter.feed)
-
-        self._stop_event = threading.Event()
         self._stt_thread = threading.Thread(target=self._stt_loop, name="rnk-stt", daemon=True)
 
     def start(self) -> None:
-        self._stt_thread.start()
+        if self._streaming is not None:
+            self._streaming.start()
+        else:
+            self._stt_thread.start()
         self._client.start()
 
     def stop(self) -> None:
         self._stop_event.set()
+        if self._streaming is not None:
+            self._streaming.stop()
         self._client.stop()
 
     def is_connected(self) -> bool:

@@ -63,6 +63,9 @@ class AudioStreamConfig:
     sample_width: int = 2
     connect_timeout_s: float = 5.0
     reconnect_interval_s: float = 2.0
+    # reconnect when the connection is open but no audio has arrived for this
+    # long (the Pi streams continuously, so silence means a dead connection)
+    data_timeout_s: float = 8.0
     recv_bytes: int = 4096
 
 
@@ -97,14 +100,34 @@ class VADConfig:
 
 @dataclass
 class STTConfig:
-    """Local speech-to-text, see rnk_agent.stt."""
+    """Local speech-to-text, see rnk_agent.streaming_stt (mode "streaming")
+    and rnk_agent.stt (mode "segmented")."""
 
-    engine: str = "faster-whisper"
+    # "mlx-whisper" (Apple Silicon GPU) or "faster-whisper" (CPU)
+    engine: str = "mlx-whisper"
+    # whisper size ("large-v3-turbo", "small", ...); for mlx-whisper a full
+    # Hugging Face repo ("mlx-community/...") also works
     model_size: str = "large-v3-turbo"
     # "ru", "en", ... or "" to auto-detect
     language: str = "ru"
+    # faster-whisper only
     device: str = "cpu"
     compute_type: str = "int8"
+    # "streaming": continuous decoding with word agreement (no fixed chunks);
+    # "segmented": the older VAD segmenter (see the vad section), which
+    # closes a phrase only on silence and always uses faster-whisper
+    mode: str = "streaming"
+    # streaming: seconds of new audio between decodes
+    step_s: float = 1.0
+    # streaming: audio kept before detected speech
+    pre_roll_s: float = 0.5
+    # streaming: no speech for this long ends a phrase
+    end_silence_s: float = 0.8
+    # streaming: longest buffer re-decoded before forcing a phrase out
+    max_buffer_s: float = 15.0
+    # drop decoded segments Whisper itself is unsure of (likely noise)
+    min_avg_logprob: float = -1.0
+    max_compression_ratio: float = 2.4
 
 
 @dataclass

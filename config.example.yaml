@@ -42,8 +42,12 @@ audio_stream:
   sample_width: 2
   connect_timeout_s: 5.0
   reconnect_interval_s: 2.0
+  # reconnect when the connection is open but silent this long (the Pi
+  # streams continuously; longer than rnk-rpi's 5 s capture watchdog)
+  data_timeout_s: 8.0
 
 vad:
+  # used only by stt.mode "segmented"
   # webrtcvad aggressiveness: 0 (least aggressive, more false positives)
   # .. 3 (most aggressive) - 3 filters out background noise (footsteps,
   # appliance humming, ...) much better than lower settings
@@ -68,12 +72,25 @@ vad:
   max_utterance_s: 30
 
 stt:
-  engine: "faster-whisper"
+  # "mlx-whisper" (Apple Silicon GPU) or "faster-whisper" (CPU)
+  engine: "mlx-whisper"
   model_size: "large-v3-turbo"
   # "ru", "en", ... or "" to auto-detect
   language: "ru"
+  # faster-whisper only
   device: "cpu"
   compute_type: "int8"
+  # "streaming": continuous decoding, a word is final once two decodes in a
+  # row agree on it (rnk_agent/streaming_stt.py); "segmented": the older
+  # vad-section segmenter, which closes a phrase only on silence
+  mode: "streaming"
+  step_s: 1.0          # new audio between decodes
+  pre_roll_s: 0.5      # audio kept before detected speech
+  end_silence_s: 0.8   # no speech this long ends a phrase
+  max_buffer_s: 15.0   # longest audio re-decoded before forcing a phrase out
+  # drop segments Whisper itself is unsure of (likely noise)
+  min_avg_logprob: -1.0
+  max_compression_ratio: 2.4
 
 loop:
   # pause between iterations once a command has finished
