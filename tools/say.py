@@ -36,6 +36,9 @@ def main() -> int:
         "--log", help="append what was said to this JSONL file (tools/listen.py uses it to spot echo)"
     )
     parser.add_argument("--check", action="store_true", help="only report the output device")
+    parser.add_argument("--allow-builtin", action="store_true",
+                        help="speak even when no Bluetooth speaker is connected (the Pi's "
+                             "built-in output usually has nothing attached)")
     args = parser.parse_args()
 
     config = load_config(Path(args.config))
@@ -48,6 +51,11 @@ def main() -> int:
         out = client.audio_output()
         where = "Bluetooth" if out.get("bluetooth") else "built-in (no Bluetooth speaker)"
         print(f"output: {out.get('name')} [{where}]")
+        if not out.get("bluetooth") and not args.allow_builtin and not args.check:
+            # playing anyway "succeeds" silently; a supervisor must notice
+            print("error: no Bluetooth speaker connected, nothing would be heard "
+                  "(--allow-builtin to play anyway)", file=sys.stderr)
+            return 2
     except PlatformError as exc:
         print(f"output: unknown ({exc})")
 

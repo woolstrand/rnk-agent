@@ -24,6 +24,9 @@ Tools shared by all scenarios:
 - `tools/say.py --volume 1.5 --log state/<name>/said.jsonl "..."`: speak
   through the robot's speaker. The `--log` lets the listener recognise
   the robot's own voice. Runs in its own process: never holds up motion.
+  It exits with an error (code 2) when no Bluetooth speaker is connected,
+  instead of playing to the Pi's built-in output where nobody hears it:
+  don't hide its output. (A dropped speaker once swallowed ten answers.)
 - `tools/robot.py move|rotate|look|stop`: move, turn, look (saves a frame
   with the distance/direction overlay).
 
