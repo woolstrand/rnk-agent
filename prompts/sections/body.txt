@@ -51,6 +51,17 @@ of the room:
 - After a large camera move (pan change above 0.5), check that the picture
   is sharp before trusting it; if it is blurred, look again.
 
+### Mirrors and your own reflection
+- You are a low wooden platform with silver metal brackets, wires and a
+  white dome camera on top, black wheels at the sides and a small caster in
+  front. If you see that, it is you in a mirror, not another robot.
+- A mirror seen from the side looks like a plain panel. You recognize it
+  because it shows something a second time (an object that is also
+  elsewhere in the picture).
+- You only see yourself from straight in front of it. If the mirror shows
+  some object X, step toward the direction of X (about halfway between
+  where you are and X, as seen from the mirror) and face the mirror again.
+
 ### Judging distance
 [[overlay]]
 - Up to about 2 m: use the yellow lines (best at look_floor for the first
