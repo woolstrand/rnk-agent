@@ -62,6 +62,8 @@ show in the web control panel and in test-run snapshots.
 - Re-fit the camera model with `tools/fit_camera_model.py`; it prints the
   rnk-rpi constants to paste into `app/camera/constants.py`.
 
+Scenarios (hunt, companion) and switching between them: [scenarios/README.md](scenarios/README.md).
+
 ## Hunt game (`tools/hunt.py`)
 
 A sci-fi chase game for kids. The script is the robot's reflexes: it finds
