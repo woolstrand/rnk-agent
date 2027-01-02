@@ -79,7 +79,13 @@ class HuntConfig:
     obstacle_turn_deg: float = 100.0
     reverse_cm: float = 25.0  # back off when the camera is blocked / after a bump
     search_step_deg: float = 60.0
-    stream_latency_s: float = 0.4  # use frames at least this much newer than a motion's end
+    # After a motion the video lags: new images reach the Mac ~1.4 s after
+    # the motion ends, and then take ~2 s more to sharpen (the camera's
+    # encoder rebuilding quality after a big scene change). Deciding earlier
+    # sees stale or smeared frames and misses people right in front.
+    stream_latency_s: float = 1.5  # ignore frames arriving sooner than this after a motion
+    settle_max_s: float = 3.0      # ...and take one once sharpness stops rising, or at this
+    settle_gain: float = 0.03      # "stops rising": less than this relative gain per frame
     min_confidence: float = 0.45
     min_box_height: float = 0.15
     new_target_frames: int = 3  # unmatched sightings in a row before a new player id
@@ -268,8 +274,29 @@ class Hunt:
         gray = frame.mean(axis=2)[::4, ::4]
         return gray.std() < 14 or gray.mean() < 25
 
+    @staticmethod
+    def _sharpness(frame: np.ndarray) -> float:
+        g = frame.mean(axis=2)[::2, ::2]
+        return float(np.abs(np.diff(g, axis=1)).mean() + np.abs(np.diff(g, axis=0)).mean())
+
     def _fresh_frame(self) -> np.ndarray | None:
-        frame, _ = self.frames.wait_frame(self.motion_end + self.cfg.stream_latency_s)
+        """A frame that shows the world after the last motion: arrived at
+        least stream_latency_s after it, and no longer sharpening."""
+        cfg = self.cfg
+        frame, ts = self.frames.wait_frame(self.motion_end + cfg.stream_latency_s)
+        cap = self.motion_end + cfg.settle_max_s
+        if frame is None or ts >= cap:
+            return frame
+        sharp = self._sharpness(frame)
+        while time.time() < cap:
+            nxt, nts = self.frames.wait_frame(ts, timeout=max(0.05, cap - time.time()))
+            if nxt is None:
+                break
+            nsharp = self._sharpness(nxt)
+            frame, ts = nxt, nts
+            if nsharp < sharp * (1 + cfg.settle_gain):
+                break
+            sharp = nsharp
         return frame
 
     def _is_obstacle(self, sig: np.ndarray | None) -> bool:
