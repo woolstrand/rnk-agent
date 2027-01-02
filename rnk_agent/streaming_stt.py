@@ -69,9 +69,14 @@ def join_words(words: list[Word]) -> str:
     return "".join(w.text for w in words).strip()
 
 
+# whole phrases Whisper invents on noise; dropped only when said alone
+HALLUCINATIONS_ALONE = ("спасибо", "спасибо за внимание", "пока", "продолжение")
+
+
 def is_hallucination(text: str) -> bool:
     low = text.lower()
-    return any(h in low for h in HALLUCINATIONS)
+    bare = " ".join("".join(c if c.isalnum() else " " for c in low).split())
+    return bare in HALLUCINATIONS_ALONE or any(h in low for h in HALLUCINATIONS)
 
 
 def agreed_prefix(previous: list[Word], current: list[Word]) -> int:

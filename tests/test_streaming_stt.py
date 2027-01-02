@@ -122,3 +122,5 @@ def test_helpers():
     assert agreed_prefix(a, b) == 1
     assert is_hallucination("Субтитры сделал DimaTorzok")
     assert not is_hallucination("Я вставляю кубики")
+    assert is_hallucination("Спасибо.")
+    assert not is_hallucination("Спасибо, робот, ты молодец")
